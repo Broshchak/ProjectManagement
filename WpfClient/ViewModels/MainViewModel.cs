@@ -177,7 +177,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _ => IsAuthenticated && !IsLoading && !IsOrderStatusActionRunning);
         RefreshReportsCommand = new RelayCommand(async _ => await LoadReportsAsync(), _ => IsAuthenticated && !IsLoading && !IsReportsLoading && CanViewReports);
         ExportReportsToPdfCommand = new RelayCommand(async _ => await ExportReportsToPdfAsync(), _ => CanUseReportPdf && !_reportPdfBusy);
-        PrintReportCommand = new RelayCommand(async _ => await OutputReportAsync(print: true), _ => CanUseReportPdf && !_reportPdfBusy);
+        PrintReportCommand = new RelayCommand(async _ => await OutputReportAsync(print: true), _ => CanPrintReport && !_reportPdfBusy);
         PrintOrderCommand = new RelayCommand(async _ => await PrintSelectedOrderAsync(), _ => CanPrintSelectedOrder());
         OpenReportTemplatesCommand = new RelayCommand(async _ => await OpenReportTemplatesAsync(), _ => CanUseReportPdf && !_reportPdfBusy);
         ClearOrderFiltersCommand = new RelayCommand(_ => ClearOrderFilters(), _ => HasOrderFilters);
@@ -1771,6 +1771,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     private void NotifyReports()
     {
+        OnPropertyChanged(nameof(CanPrintReport));
         OnPropertyChanged(nameof(IsReportsLoading));
         OnPropertyChanged(nameof(HasLoadedReports));
         OnPropertyChanged(nameof(HasReportsError));

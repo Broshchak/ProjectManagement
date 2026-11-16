@@ -27,11 +27,13 @@ WITH initial AS (
     SELECT jsonb_build_object(
         'states', (SELECT jsonb_agg(jsonb_build_object(
             'code', code, 'name', name, 'sortOrder', sort_order, 'category', category,
-            'isInitial', code = 'NewOrder', 'isFinal', is_final, 'canEditItems', can_edit_items
+            'isInitial', code = 'NewOrder', 'isFinal', is_final, 'canEditItems', can_edit_items,
+            'isActive', true
         ) ORDER BY sort_order) FROM order_statuses),
         'transitions', (
             SELECT jsonb_agg(jsonb_build_object(
-                'code', code, 'name', name, 'from', source, 'to', target, 'roles', '[]'::jsonb, 'rules', rules
+                'code', code, 'name', name, 'from', source, 'to', target, 'roles', '[]'::jsonb, 'rules', rules,
+                'isActive', true
             ))
             FROM (VALUES
                 ('register', 'Register', 'NewOrder', 'Registered', '["HasItems"]'::jsonb),

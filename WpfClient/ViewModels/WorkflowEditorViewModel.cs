@@ -43,6 +43,7 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
             var saved = await _api.SaveWorkflowDraftAsync(new(_draft!.Version, definition));
             if (version != _loadVersion) return;
             _draft = saved;
+            Notify(nameof(HasUnpublishedChanges));
             _validated = false;
             IsDirty = false;
             Message = T["WorkflowDraftSaved"];
@@ -60,6 +61,7 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
             var published = await _api.PublishWorkflowAsync(CurrentVersion());
             if (version != _loadVersion) return;
             _draft = published;
+            Notify(nameof(HasUnpublishedChanges));
             _validated = false;
             Message = T.Format("WorkflowPublished", published.PublishedRevision);
             await _onPublished();
@@ -102,6 +104,7 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
     public WorkflowStateRow? SelectedState { get => _selectedState; set => Set(ref _selectedState, value); }
     public WorkflowTransitionRow? SelectedTransition { get => _selectedTransition; set => Set(ref _selectedTransition, value); }
     public bool IsReady => !_busy && _draft is not null;
+    public bool HasUnpublishedChanges => _draft?.HasUnpublishedChanges == true;
     public bool IsDirty { get => _dirty; private set => Set(ref _dirty, value); }
     public string? Message { get => _message; private set => Set(ref _message, value); }
     public string? Error { get => _error; private set => Set(ref _error, value); }
@@ -125,6 +128,7 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
         if (version != _loadVersion) return;
         ClearRows();
         _draft = draft;
+        Notify(nameof(HasUnpublishedChanges));
         _validated = false;
         _roles = roles;
         _rules = rules.Select(rule => rule with { Name = T["WorkflowRule" + rule.Code] }).ToArray();
@@ -141,6 +145,7 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
         _loadVersion++;
         _busy = false;
         _draft = null;
+        Notify(nameof(HasUnpublishedChanges));
         _validated = false;
         ClearRows();
         IsDirty = false;

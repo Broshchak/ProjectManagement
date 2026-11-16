@@ -18,7 +18,7 @@ public sealed partial class MainViewModel
     public ICommand PrintReportCommand { get; }
     public ICommand PrintOrderCommand { get; }
     public bool CanUseReportPdf => CanViewReports && _apiClient is IReportPdfApiClient;
-    public bool HasOrderPdfSupport => _apiClient is IOrderPdfApiClient;
+    public bool CanPrintReport => CanViewReports && _reportSnapshot is not null;
     public string? ReportPdfMessage
     {
         get => _reportPdfMessage;
@@ -69,6 +69,22 @@ public sealed partial class MainViewModel
 
     private async Task OutputReportAsync(bool print)
     {
+        if (print)
+        {
+            if (!CanPrintReport || _reportPdfBusy || _reportSnapshot is not { } snapshot) return;
+            int printSession = _sessionVersion;
+            bool CanDeliverPrint() => printSession == _sessionVersion && IsAuthenticated && CanPrintReport;
+            try
+            {
+                ReportPdfMessage = LocalDocumentPrinter.PrintReport(snapshot, SelectedReportTabIndex, CanDeliverPrint)
+                    ? T["PdfPrinted"] : null;
+            }
+            catch (Exception ex)
+            {
+                if (CanDeliverPrint()) ReportPdfMessage = T["PdfPrintFailed"] + " " + ex.Message;
+            }
+            return;
+        }
         if (!CanUseReportPdf || _reportPdfBusy || _apiClient is not IReportPdfApiClient api) return;
         var from = DateOnly.FromDateTime(ReportDateFrom);
         var to = DateOnly.FromDateTime(ReportDateTo);
@@ -96,13 +112,12 @@ public sealed partial class MainViewModel
         {
             var pdf = await api.GenerateReportPdfAsync(request);
             if (!IsCurrent()) return;
-            bool delivered = print ? await ReportPdfPrinter.PrintAsync(pdf, IsCurrent)
-                : await ReportPdfFiles.SaveAsync(pdf, Application.Current?.MainWindow, IsCurrent);
-            if (IsCurrent()) ReportPdfMessage = delivered ? T[print ? "PdfPrinted" : "PdfSaved"] : null;
+            bool delivered = await ReportPdfFiles.SaveAsync(pdf, Application.Current?.MainWindow, IsCurrent);
+            if (IsCurrent()) ReportPdfMessage = delivered ? T["PdfSaved"] : null;
         }
         catch (Exception ex)
         {
-            if (IsCurrent()) ReportPdfMessage = T[print ? "PdfPrintFailed" : "PdfSaveFailed"] + " " + ex.Message;
+            if (IsCurrent()) ReportPdfMessage = T["PdfSaveFailed"] + " " + ex.Message;
         }
         finally
         {
@@ -112,13 +127,13 @@ public sealed partial class MainViewModel
     }
 
     private bool CanPrintSelectedOrder() =>
-        HasOrderPdfSupport && IsAuthenticated && Can("orders.read", true) && !IsOrderDetailsLoading &&
+        IsAuthenticated && Can("orders.read", true) && !IsOrderDetailsLoading &&
         !_orderPrintBusy && SelectedOrderDetails is not null;
 
-    private async Task PrintSelectedOrderAsync()
+    private Task PrintSelectedOrderAsync()
     {
-        if (!CanPrintSelectedOrder() || SelectedOrderDetails is not { } order || _apiClient is not IOrderPdfApiClient api)
-            return;
+        if (!CanPrintSelectedOrder() || SelectedOrderDetails is not { } order)
+            return Task.CompletedTask;
 
         int session = _sessionVersion;
         int selection = _detailVersion;
@@ -129,8 +144,7 @@ public sealed partial class MainViewModel
         CommandManager.InvalidateRequerySuggested();
         try
         {
-            var pdf = await api.GetOrderPdfAsync(order.Id, T.LanguageCode);
-            await ReportPdfPrinter.PrintAsync(pdf, IsCurrent);
+            LocalDocumentPrinter.PrintOrder(order, IsCurrent);
         }
         catch (Exception ex)
         {
@@ -141,5 +155,6 @@ public sealed partial class MainViewModel
             _orderPrintBusy = false;
             CommandManager.InvalidateRequerySuggested();
         }
+        return Task.CompletedTask;
     }
 }

@@ -14,14 +14,23 @@ public sealed record ReportSnapshot(
     {
         if (from.Date > to.Date)
             throw new ArgumentException(LocalizationManager.Instance["InvalidReportRange"]);
-        var summary = api.GetOrdersReportAsync(from.Date, to.Date);
-        var today = api.GetTodayOrdersReportAsync(date.Date);
-        var products = api.GetProductSalesReportAsync(from.Date, to.Date);
-        var stock = api.GetLowStockReportAsync();
-        var manager = api.GetManagerSummaryReportAsync(from.Date, to.Date);
+        var summary = Label("Замовлення", api.GetOrdersReportAsync(from.Date, to.Date));
+        var today = Label("Замовлення за дату", api.GetTodayOrdersReportAsync(date.Date));
+        var products = Label("Продажі товарів", api.GetProductSalesReportAsync(from.Date, to.Date));
+        var stock = Label("Низький залишок", api.GetLowStockReportAsync());
+        var manager = Label("Звіт керівника", api.GetManagerSummaryReportAsync(from.Date, to.Date));
         await Task.WhenAll(summary, today, products, stock, manager);
         var day = await today;
         return new(from.Date, to.Date, day.Date, await summary, day.TotalOrders, day.TotalAmount,
             day.Orders, await products, await stock, await manager);
+    }
+
+    private static async Task<T> Label<T>(string section, Task<T> request)
+    {
+        try { return await request; }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new InvalidOperationException($"{section}: {ex.Message}", ex);
+        }
     }
 }

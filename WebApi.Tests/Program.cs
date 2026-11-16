@@ -721,6 +721,8 @@ internal static class TestRunner
                 var finish = new WorkflowTransition("resume", "Зареєструвати", state.Code, "Registered", ["OpsObserver"], []);
                 var invalid = new WorkflowDefinition([.. draft.Definition.States, state], [.. draft.Definition.Transitions, review]);
                 var invalidResponse = await Read(await http.PutAsJsonAsync(draftPath, new SaveWorkflowDraft(draft.Version, invalid)));
+                Check((bool?)invalidResponse["hasUnpublishedChanges"] == true,
+                    "Saved transitions were not marked as unpublished");
                 long invalidVersion = (long)invalidResponse["version"]!;
                 var problems = await Read(await http.PostAsJsonAsync(draftPath + "/validate", new PublishWorkflow(invalidVersion, draft.PublishedRevision)));
                 Check(problems["errors"]!.AsArray().Count > 0, "Dead-end state passed validation");
@@ -732,6 +734,8 @@ internal static class TestRunner
                 var saved = await Read(await http.PutAsJsonAsync(draftPath, new SaveWorkflowDraft(invalidVersion, valid)));
                 await Status(await http.PutAsJsonAsync(draftPath, new SaveWorkflowDraft(invalidVersion, valid)), HttpStatusCode.Conflict);
                 await Read(await http.PostAsJsonAsync(draftPath + "/publish", new PublishWorkflow((long)saved["version"]!, draft.PublishedRevision)));
+                var afterPublication = await http.GetFromJsonAsync<WorkflowDraft>(draftPath);
+                Check(afterPublication?.HasUnpublishedChanges == false, "Publication left the draft marked as pending");
                 var published = await http.GetFromJsonAsync<WorkflowCatalog>("/api/workflow") ?? throw new Exception("Catalog missing");
                 Check(published.Revision == draft.PublishedRevision + 1 && published.States.Contains(state), "Published catalog did not contain the new state");
 

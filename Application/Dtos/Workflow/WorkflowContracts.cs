@@ -9,7 +9,8 @@ public sealed record WorkflowTransition(string Code, string Name, string From, s
 public sealed record WorkflowDefinition(IReadOnlyList<WorkflowState> States, IReadOnlyList<WorkflowTransition> Transitions);
 public sealed record WorkflowEdge(string Code, string Name, string From, string To);
 public sealed record WorkflowCatalog(long Revision, IReadOnlyList<WorkflowState> States, IReadOnlyList<WorkflowEdge> Transitions);
-public sealed record WorkflowDraft(long Version, long PublishedRevision, WorkflowDefinition Definition);
+public sealed record WorkflowDraft(long Version, long PublishedRevision, WorkflowDefinition Definition,
+    bool HasUnpublishedChanges = false);
 public sealed record SaveWorkflowDraft(long ExpectedDraftVersion, WorkflowDefinition Definition);
 public sealed record PublishWorkflow(long ExpectedDraftVersion, long ExpectedWorkflowRevision);
 public sealed record WorkflowValidation(IReadOnlyList<string> Errors, int AffectedOrders)

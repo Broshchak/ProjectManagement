@@ -52,15 +52,17 @@
 
         <StackPanel Grid.Row="1" Margin="0,0,0,12">
             <TextBlock Text="{Binding T[KanbanDragHint]}" Foreground="#526377" TextWrapping="Wrap"/>
-            <Border Background="#EEF4FC" BorderBrush="#CFDEEF" BorderThickness="1" CornerRadius="6" Padding="10,7"
-                    Margin="0,6,0,0" Visibility="{Binding HasKanbanMoveMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
-                <TextBlock Text="{Binding KanbanMoveMessage}" Foreground="#25496E" TextWrapping="Wrap"/>
-            </Border>
+            <Grid Height="43" Margin="0,6,0,0">
+                <Border Background="#EEF4FC" BorderBrush="#CFDEEF" BorderThickness="1" CornerRadius="6" Padding="10,7"
+                        VerticalAlignment="Top" Visibility="{Binding HasKanbanMoveMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock Text="{Binding KanbanMoveMessage}" Foreground="#25496E" TextWrapping="Wrap"/>
+                </Border>
+            </Grid>
             <TextBlock Text="{Binding ApiErrorMessage}" Foreground="#A32932" TextWrapping="Wrap" Margin="0,5,0,0"
                        Visibility="{Binding HasApiError, Converter={StaticResource BooleanToVisibilityConverter}}"/>
         </StackPanel>
 
-        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+        <ScrollViewer x:Name="BoardScroller" Grid.Row="2" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
                       AllowDrop="True" PreviewDragOver="BoardDragOver">
             <ItemsControl ItemsSource="{Binding KanbanColumns}">
                 <ItemsControl.ItemsPanel>

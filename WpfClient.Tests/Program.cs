@@ -301,6 +301,7 @@ internal static class Program
             Check(await Call<bool>(vm, "LoadReportsAsync") && vm.HasLoadedReports, "Initial report failed");
             fail = true;
             Check(!await Call<bool>(vm, "LoadReportsAsync") && !vm.HasLoadedReports && vm.ProductSalesReport.Count == 0, "Old report retained");
+            Check(vm.ReportsStateText.Contains("Продажі товарів"), "The failing report section was not identified");
         });
 
         await Test("changing filters clears displayed report and invalid range makes no request", async () =>
@@ -757,7 +758,7 @@ internal static class Program
             Render((FrameworkElement)window.Content, Path.Combine(folder, "report-builder.png"), 1000, 730);
         });
 
-        await Test("PDF window renders pages and the order print action requests the selected order", async () =>
+        await Test("PDF preview renders pages and local print documents contain order data", async () =>
         {
             byte[] content = PreviewPdfFixture();
             var preview = new ReportPreviewWindow(content);
@@ -781,12 +782,22 @@ internal static class Program
             Check(paginator.PageCount == 1 && page.Visual is DrawingVisual && page.ContentBox.X >= 20 && page.ContentBox.Bottom <= 660,
                 "Print pagination did not fit the selected page into the printable area");
 
-            using Fake server = new(_ => Json("{}"));
-            var vm = ViewModel(server.Client, "Viewer");
-            Set(vm, "SelectedOrderDetails", new OrderDetail { Id = 14 });
-            await Call(vm, "PrintSelectedOrderAsync");
-            Check(server.Paths.Single().StartsWith("/api/orders/14/pdf?language=") && server.Methods.Single() == "GET" &&
-                vm.ApiErrorMessage?.Contains("did not return a PDF") == true, "Print did not request the selected order");
+            var printer = assembly.GetType("WpfClient.Services.LocalDocumentPrinter")!;
+            var orderDocument = (FlowDocument)printer.GetMethod("CreateOrderDocument", BindingFlags.Static | BindingFlags.NonPublic)!
+                .Invoke(null, [new OrderDetail
+                {
+                    Number = "ORD-14", Customer = "Демо клієнт", Total = 120m,
+                    Items = [new OrderDetailItem { ProductName = "Блокнот", Quantity = 2, UnitPrice = 60m, LineTotal = 120m }]
+                }])!;
+            var printedText = new TextRange(orderDocument.ContentStart, orderDocument.ContentEnd).Text;
+            var orderTable = orderDocument.Blocks.OfType<Table>().Single();
+            Check(printedText.Contains("ORD-14") && printedText.Contains("Демо клієнт") &&
+                printedText.Contains("Блокнот") && printedText.Contains("120") &&
+                orderTable.RowGroups.Single().Rows.Count == 2 && orderTable.Columns.Count == 5,
+                "Local order print omitted data or the item table");
+            string printPreview = Path.Combine(AppContext.BaseDirectory, "qa", "order-print-layout.png");
+            Directory.CreateDirectory(Path.GetDirectoryName(printPreview)!);
+            Render(new FlowDocumentScrollViewer { Document = orderDocument }, printPreview, 850, 660);
 
             if (Environment.GetEnvironmentVariable("CODEX_REPORT_PREVIEW_QA_PATH") is { Length: > 0 } sample)
             {
@@ -828,7 +839,7 @@ internal static class Program
                 [
                     new("review", "Передати на перевірку", "NewOrder", "Review", ["Director"], ["CommentRequired"]),
                     new("close", "Завершити", "Review", "Done", [], [])
-                ]));
+                ]), HasUnpublishedChanges: true);
             using Fake server = new(r => r.RequestUri!.AbsolutePath switch
             {
                 "/api/workflow/draft" when r.Method == HttpMethod.Put =>
@@ -838,13 +849,14 @@ internal static class Program
                 "/api/workflow/rule-types" => Json("""[{"code":"CommentRequired","name":"Comment is required"},{"code":"HasItems","name":"Has items"}]"""),
                 "/api/workflow/draft/validate" => Json("""{"errors":[],"affectedOrders":12}"""),
                 "/api/workflow/draft/publish" =>
-                    Json(System.Text.Json.JsonSerializer.Serialize(draft with { Version = 3, PublishedRevision = 2 })),
+                    Json(System.Text.Json.JsonSerializer.Serialize(draft with { Version = 3, PublishedRevision = 2, HasUnpublishedChanges = false })),
                 _ => Json("{}", HttpStatusCode.NotFound)
             });
             bool reloaded = false;
             var vm = new WorkflowEditorViewModel(server.Client, () => { reloaded = true; return Task.CompletedTask; });
             await vm.LoadAsync();
-            Check(vm.IsReady && !vm.IsDirty && vm.SelectedTransition?.Rules.First().Enabled == true, "Workflow draft did not load");
+            Check(vm.IsReady && !vm.IsDirty && vm.HasUnpublishedChanges &&
+                vm.SelectedTransition?.Rules.First().Enabled == true, "Workflow draft did not show pending publication");
             var view = new WorkflowEditorView { DataContext = vm };
             string folder = Path.Combine(AppContext.BaseDirectory, "qa");
             Directory.CreateDirectory(folder);
@@ -862,7 +874,7 @@ internal static class Program
             Check(vm.PublishCommand.CanExecute(null), "Validated draft could not be published");
             vm.PublishCommand.Execute(null);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Check(reloaded && server.Paths.Last() == "/api/workflow/draft/publish" &&
+            Check(reloaded && !vm.HasUnpublishedChanges && server.Paths.Last() == "/api/workflow/draft/publish" &&
                 server.Bodies.Last()!.Contains("\"expectedDraftVersion\":2"), "Publication used the wrong draft version");
         });
 
@@ -878,7 +890,17 @@ internal static class Program
             vm.KanbanColumns[1].IsDropTarget = true;
             string folder = Path.Combine(AppContext.BaseDirectory, "qa");
             Directory.CreateDirectory(folder);
-            Render(new KanbanView { DataContext = vm }, Path.Combine(folder, "kanban-drop-target.png"), 1160, 550);
+            var board = new KanbanView { DataContext = vm };
+            Render(board, Path.Combine(folder, "kanban-drop-target.png"), 1160, 550);
+            var scroller = (ScrollViewer)board.FindName("BoardScroller");
+            double before = scroller.TranslatePoint(new Point(), board).Y;
+            Set(vm, "KanbanMoveMessage", vm.T["KanbanChecking"]);
+            board.UpdateLayout();
+            double during = scroller.TranslatePoint(new Point(), board).Y;
+            Set(vm, "KanbanMoveMessage", null);
+            board.UpdateLayout();
+            Check(before == during && during == scroller.TranslatePoint(new Point(), board).Y,
+                "Board columns moved while checking available transitions");
             var dialog = new KanbanMoveWindow("На перевірці", [new("review", "На перевірку", "Review", true)]);
             Render((FrameworkElement)dialog.Content, Path.Combine(folder, "kanban-move-dialog.png"), 465, 325);
             var submit = (Button)dialog.FindName("ConfirmButton");

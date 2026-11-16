@@ -76,6 +76,11 @@
                     </WrapPanel>
                     <TextBlock Text="{Binding T[WorkflowUnsaved]}" Foreground="#8D4C16" TextWrapping="Wrap"
                                Visibility="{Binding IsDirty, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                    <Border Background="#FFF4DB" BorderBrush="#EBC778" BorderThickness="1" CornerRadius="6"
+                            Padding="10,7" Margin="0,4,0,8"
+                            Visibility="{Binding HasUnpublishedChanges, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding T[WorkflowUnpublished]}" Foreground="#795114" TextWrapping="Wrap"/>
+                    </Border>
                     <TextBlock Text="{Binding Message, TargetNullValue=''}" Foreground="#255C99" Style="{StaticResource FeedbackText}"/>
                     <TextBlock Text="{Binding Error, TargetNullValue=''}" Foreground="#A32932" Style="{StaticResource FeedbackText}"/>
                     <ItemsControl ItemsSource="{Binding Issues}">

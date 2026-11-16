@@ -228,13 +228,34 @@ public sealed class OrderWorkflowService(IOrderWorkflowRepository workflows, IOr
         List<WorkflowTransition> edges = [];
         foreach (var transition in draft.Transitions)
         {
-            if (transition is null || !ValidCode(transition.Code) || string.IsNullOrWhiteSpace(transition.Name) ||
-                transition.Name.Length > 80 || transition.From is null || transition.To is null ||
-                !states.TryGetValue(transition.From, out var from) || from.Code != transition.From ||
-                !states.TryGetValue(transition.To, out var to) || to.Code != transition.To ||
-                from.Code == to.Code || (transition.IsActive && (from.IsFinal || !from.IsActive || !to.IsActive)))
+            if (transition is null)
             {
-                errors.Add("Every transition needs a code, a name and two different existing states. Final states cannot have outgoing transitions.");
+                errors.Add("A transition is missing.");
+                continue;
+            }
+            string label = string.IsNullOrWhiteSpace(transition.Name) ? transition.Code : transition.Name;
+            if (!ValidCode(transition.Code) || string.IsNullOrWhiteSpace(transition.Name) || transition.Name.Length > 80)
+            {
+                errors.Add($"Transition '{label}' needs a valid code and a name of up to 80 characters.");
+                continue;
+            }
+            if (transition.From is null || transition.To is null ||
+                !states.TryGetValue(transition.From, out var from) || from.Code != transition.From ||
+                !states.TryGetValue(transition.To, out var to) || to.Code != transition.To)
+            {
+                errors.Add($"Transition '{label}' must connect two existing states.");
+                continue;
+            }
+            if (from.Code == to.Code)
+            {
+                errors.Add($"Transition '{label}' must lead to a different state.");
+                continue;
+            }
+            if (transition.IsActive && (from.IsFinal || !from.IsActive || !to.IsActive))
+            {
+                errors.Add(from.IsFinal
+                    ? $"Transition '{label}' cannot start from final state '{from.Name}'."
+                    : $"Transition '{label}' cannot connect inactive states.");
                 continue;
             }
             if (!keys.Add((transition.From, transition.Code.ToUpperInvariant())))
@@ -287,7 +308,14 @@ public sealed class OrderWorkflowService(IOrderWorkflowRepository workflows, IOr
         JsonSerializer.Deserialize<WorkflowDefinition>(json, JsonOptions)!;
 
     private static WorkflowDraft MapDraft(OrderWorkflowEntity row) =>
-        new(row.DraftVersion, row.Revision, Read(row.Draft));
+        new(row.DraftVersion, row.Revision, Read(row.Draft), DefinitionsDiffer(row.Draft, row.Published));
+
+    private static bool DefinitionsDiffer(string draft, string published)
+    {
+        using var draftJson = JsonDocument.Parse(draft);
+        using var publishedJson = JsonDocument.Parse(published);
+        return !JsonElement.DeepEquals(draftJson.RootElement, publishedJson.RootElement);
+    }
 
     private static void CheckDraftVersion(OrderWorkflowEntity row, long expected)
     {

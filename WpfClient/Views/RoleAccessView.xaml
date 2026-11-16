@@ -12,11 +12,25 @@
                 <StackPanel Margin="0,0,18,0">
                     <Button Content="{Binding T[Refresh]}" Command="{Binding RefreshCommand}" Margin="0,0,0,8"/>
                     <ListBox ItemsSource="{Binding Roles}" SelectedItem="{Binding SelectedRole}" MinHeight="200" MaxHeight="350">
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsActive}" Value="False">
+                                        <Setter Property="Background" Value="#E5E7EB"/>
+                                        <Setter Property="Foreground" Value="#687789"/>
+                                    </DataTrigger>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter Property="BorderBrush" Value="#255C99"/>
+                                        <Setter Property="BorderThickness" Value="2"/>
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
                         <ListBox.ItemTemplate>
                             <DataTemplate>
                                 <StackPanel Margin="2">
                                     <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-                                    <TextBlock Text="{Binding Code}" Foreground="#546474"/>
+                                    <TextBlock Text="{Binding Code}"/>
                                 </StackPanel>
                             </DataTemplate>
                         </ListBox.ItemTemplate>

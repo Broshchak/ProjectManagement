@@ -83,7 +83,7 @@
                             Visibility="{Binding CanUseReportPdf, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,8,0"/>
                     <Button Content="{Binding T[PrintPdf]}" Command="{Binding PrintReportCommand}"
                             Style="{StaticResource ActionButtonStyle}"
-                            Visibility="{Binding CanUseReportPdf, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,8,0"/>
+                            Visibility="{Binding CanViewReports, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,8,0"/>
                     <Button Content="{Binding T[ReportTemplates]}" Command="{Binding OpenReportTemplatesCommand}"
                             Style="{StaticResource ActionButtonStyle}"
                             Visibility="{Binding CanUseReportPdf, Converter={StaticResource BooleanToVisibilityConverter}}"/>
