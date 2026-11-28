@@ -475,6 +475,16 @@ internal static class TestRunner
             Check((decimal)summary["totalAmount"]! == orders.Sum(o => (decimal)o!["totalAmount"]!), "Report totals differ from order totals");
         });
 
+        await Test("JSON reports reject reversed and overflowing date ranges", async () =>
+        {
+            foreach (string endpoint in new[] { "orders", "products", "manager-summary" })
+            {
+                await Status(await http.GetAsync($"/api/reports/{endpoint}?from=2026-10-26&to=2026-10-25"), HttpStatusCode.BadRequest);
+                await Status(await http.GetAsync($"/api/reports/{endpoint}?to=9999-12-31"), HttpStatusCode.BadRequest);
+            }
+            await Status(await http.GetAsync("/api/reports/orders/today?date=9999-12-31"), HttpStatusCode.BadRequest);
+        });
+
         await Test("product catalog, prices and stock persist through the application interfaces", async () =>
         {
             var product = await Read(await http.PostAsJsonAsync("/api/products", new
