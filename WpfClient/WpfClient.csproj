@@ -11,6 +11,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Remove="Assets\app-icon.png" />
     <Resource Include="Assets\app-icon.png" />
   </ItemGroup>

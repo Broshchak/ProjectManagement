@@ -130,7 +130,7 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
                                         <ColumnDefinition Width="12"/>
-                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="2*"/>
                                     </Grid.ColumnDefinitions>
                                     <StackPanel>
                                         <TextBlock Text="{Binding DataContext.T[WorkflowPosition], ElementName=Editor}" Style="{StaticResource FieldLabel}"/>
@@ -138,7 +138,26 @@
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="{Binding DataContext.T[WorkflowColor], ElementName=Editor}" Style="{StaticResource FieldLabel}"/>
-                                        <TextBox Text="{Binding Color, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}" MaxLength="7"/>
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Margin="8,0,0,0" Padding="9,4"
+                                                    Content="{Binding DataContext.T[WorkflowChooseColor], ElementName=Editor}"
+                                                    Click="ChooseColor">
+                                                <Button.Style>
+                                                    <Style TargetType="Button" BasedOn="{StaticResource ActionButtonStyle}">
+                                                        <Setter Property="MinWidth" Value="0"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                                                <Setter Property="IsEnabled" Value="False"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Button.Style>
+                                            </Button>
+                                            <Border x:Name="StateColorSwatch" DockPanel.Dock="Left" Width="26" Margin="0,0,8,0"
+                                                    Background="{Binding ColorPreview, FallbackValue=Transparent}"
+                                                    BorderBrush="#A2AEBB" BorderThickness="1" CornerRadius="3"/>
+                                            <TextBox Text="{Binding Color, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource Field}" MaxLength="7"/>
+                                        </DockPanel>
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock Text="{Binding DataContext.T[WorkflowCategory], ElementName=Editor}" Style="{StaticResource FieldLabel}"/>

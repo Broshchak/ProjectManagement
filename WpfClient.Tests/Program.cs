@@ -872,15 +872,24 @@ internal static class Program
             var view = new WorkflowEditorView { DataContext = vm };
             string folder = Path.Combine(AppContext.BaseDirectory, "qa");
             Directory.CreateDirectory(folder);
+            var review = vm.States.Single(state => state.Code == "Review");
+            vm.SelectedState = review;
             Render(view, Path.Combine(folder, "workflow-states.png"), 960, 620);
+            var swatch = (Border)view.FindName("StateColorSwatch");
+            Check(((SolidColorBrush)swatch.Background).Color == Color.FromRgb(0x53, 0x6B, 0xC5),
+                "The swatch did not show the selected state's saved color");
+            review.Color = "#0A40FF";
+            Check(((SolidColorBrush)swatch.Background).Color == Color.FromRgb(0x0A, 0x40, 0xFF) && vm.IsDirty,
+                "Changing the state color did not update the swatch and mark the draft dirty");
             ((TabControl)view.FindName("WorkflowTabs")).SelectedIndex = 1;
             Render(view, Path.Combine(folder, "workflow-transitions.png"), 960, 620);
-            vm.SelectedState!.Name = "New display name";
+            review.Name = "New display name";
             Check(vm.IsDirty && vm.SaveCommand.CanExecute(null) && !vm.PublishCommand.CanExecute(null), "Unsaved changes were not tracked");
             vm.SaveCommand.Execute(null);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Check(!vm.IsDirty && server.Bodies.Last()!.Contains("\"expectedDraftVersion\":1") &&
-                server.Bodies.Last()!.Contains("New display name"), "Editor did not save the changed definition");
+                server.Bodies.Last()!.Contains("New display name") && server.Bodies.Last()!.Contains("#0A40FF"),
+                "Editor did not save the changed definition and color");
             vm.ValidateCommand.Execute(null);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Check(vm.PublishCommand.CanExecute(null), "Validated draft could not be published");

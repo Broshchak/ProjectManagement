@@ -5,6 +5,8 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
+using MediaColor = System.Windows.Media.Color;
 using Orders.Workflow;
 using WpfClient.Models;
 using WpfClient.Services;
@@ -245,7 +247,22 @@ public sealed class WorkflowStateRow(WorkflowState state) : WorkflowEditorRow
     public string Name { get => _name; set => Set(ref _name, value); }
     public string SortOrder { get => _sortOrder; set => Set(ref _sortOrder, value); }
     public string Category { get => _category; set => Set(ref _category, value); }
-    public string? Color { get => _color; set => Set(ref _color, value); }
+    public string? Color
+    {
+        get => _color;
+        set
+        {
+            if (_color == value) return;
+            Set(ref _color, value);
+            Notify(nameof(ColorPreview));
+        }
+    }
+
+    public SolidColorBrush ColorPreview =>
+        Color is { Length: 7 } hex && hex[0] == '#' &&
+        uint.TryParse(hex.AsSpan(1), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out uint rgb)
+            ? new SolidColorBrush(MediaColor.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb))
+            : Brushes.Transparent;
     public bool IsInitial { get => _initial; set => Set(ref _initial, value); }
     public bool IsFinal { get => _final; set => Set(ref _final, value); }
     public bool CanEditItems { get => _editable; set => Set(ref _editable, value); }
