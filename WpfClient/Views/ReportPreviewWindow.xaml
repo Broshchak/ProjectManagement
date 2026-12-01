@@ -24,10 +24,8 @@
                         <Button x:Name="NextPage" Content="›" ToolTip="{Binding T[ReportPreviewNext]}" Click="NextClicked"
                                 IsEnabled="False" Style="{StaticResource PageButton}"/>
                     </StackPanel>
-                    <StackPanel>
-                        <TextBlock Text="{Binding T[ReportPreview]}" FontSize="20" FontWeight="SemiBold" Foreground="#205587"/>
-                        <TextBlock Text="{Binding T[ReportPreviewSamples]}" Foreground="#526377" Margin="0,4,0,0"/>
-                    </StackPanel>
+                    <TextBlock Text="{Binding T[ReportPreview]}" FontSize="20" FontWeight="SemiBold"
+                               Foreground="#205587" VerticalAlignment="Center"/>
                 </DockPanel>
             </Border>
             <Grid Grid.Row="1">

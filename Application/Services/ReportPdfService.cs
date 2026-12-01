@@ -72,14 +72,12 @@ public sealed class ReportPdfService(ReportTemplateService templates, IReportQue
         }
 
         var culture = CultureInfo.GetCultureInfo(request.Language == "en" ? "en-GB" : "uk-UA");
-        var (rows, metrics) = await ReadAsync(layout, from, to, request.Language, culture, preview, ct);
+        var (rows, metrics) = await ReadAsync(layout, from, to, request.Language, culture, ct);
         var headers = layout.ShowTable ? layout.Columns.Select(code => source.Fields.Single(f => f.Code == code).In(request.Language)).ToArray() : [];
         var groups = layout.ShowTable ? MakeGroups(rows, layout, culture) : [];
         string? context = layout.Source is ReportCatalog.Orders or ReportCatalog.Summary or ReportCatalog.Products
             ? L(request.Language, "Дані за позиціями замовлень. Суми не підтверджують оплату.", "Order line data. Amounts do not confirm payment.")
             : L(request.Language, "Поточні залишки активних товарів, до 5 одиниць включно.", "Current stock of active products, up to 5 units.");
-        if (preview)
-            context = L(request.Language, "ПОПЕРЕДНІЙ ПЕРЕГЛЯД • Тестові дані", "PREVIEW • Sample data");
         var pdf = await renderer.RenderAsync(new ReportDocument(title, request.Language, from, to, generated, layout.Landscape,
             layout.Note, context, layout.ShowSummary ? metrics : [], headers, groups), ct);
         var name = preview ? $"preview-{layout.Source}.pdf" : $"{layout.Source}-{(to ?? today):yyyy-MM-dd}.pdf";
@@ -87,14 +85,11 @@ public sealed class ReportPdfService(ReportTemplateService templates, IReportQue
     }
 
     private async Task<(IReadOnlyList<Dictionary<string, IComparable>> Rows, IReadOnlyList<ReportMetric> Metrics)> ReadAsync(
-        ReportLayout layout, DateOnly? from, DateOnly? to, string language, CultureInfo culture, bool preview, CancellationToken ct)
+        ReportLayout layout, DateOnly? from, DateOnly? to, string language, CultureInfo culture, CancellationToken ct)
     {
         if (layout.Source == ReportCatalog.LowStock)
         {
-            IReadOnlyList<LowStockProductReportItemDto> products = preview
-                ? [new(1, L(language, "Блокнот А5", "A5 notebook"), L(language, "Канцелярія", "Stationery"), 3, 85m),
-                   new(2, L(language, "Настільна лампа", "Desk lamp"), L(language, "Освітлення", "Lighting"), 1, 1240m)]
-                : await queries.GetLowStockAsync(5, ct, RowLimit + 1);
+            var products = await queries.GetLowStockAsync(5, ct, RowLimit + 1);
             CheckCount(products.Count);
             return (products.Select(p => Row(("product", p.ProductName), ("category", p.CategoryName),
                 ("quantity", p.Quantity), ("price", p.Price))).ToArray(),
@@ -105,11 +100,7 @@ public sealed class ReportPdfService(ReportTemplateService templates, IReportQue
         var end = ReportCalendar.ToUtc(to!.Value.AddDays(1));
         if (layout.Source == ReportCatalog.Products)
         {
-            IReadOnlyList<ProductSalesReportItemDto> products = preview
-                ? [new(1, L(language, "Блокнот А5", "A5 notebook"), L(language, "Канцелярія", "Stationery"), 6, 510m),
-                   new(2, L(language, "Настільна лампа", "Desk lamp"), L(language, "Освітлення", "Lighting"), 2, 2480m),
-                   new(3, L(language, "Папка для документів", "Document folder"), L(language, "Канцелярія", "Stationery"), 4, 380m)]
-                : await queries.GetProductSalesAsync(start, end, ct, RowLimit + 1);
+            var products = await queries.GetProductSalesAsync(start, end, ct, RowLimit + 1);
             CheckCount(products.Count);
             return (products.Select(p => Row(("product", p.ProductName), ("category", p.CategoryName),
                 ("quantity", p.Quantity), ("amount", p.TotalAmount))).ToArray(),
@@ -117,8 +108,7 @@ public sealed class ReportPdfService(ReportTemplateService templates, IReportQue
                  Metric("Сума", "Amount", products.Sum(p => p.TotalAmount))]);
         }
 
-        var orders = preview ? SampleOrders(layout, start, language)
-            : await queries.GetOrdersAsync(start, end, ct, RowLimit + 1, layout.Status, layout.Category);
+        var orders = await queries.GetOrdersAsync(start, end, ct, RowLimit + 1, layout.Status, layout.Category);
         CheckCount(orders.Count);
         var rows = layout.Source == ReportCatalog.Summary
             ? ReportCatalog.Categories.Select(category =>
@@ -135,24 +125,6 @@ public sealed class ReportPdfService(ReportTemplateService templates, IReportQue
             Metric("Середній чек", "Average order value", orders.Count == 0 ? 0m : orders.Average(o => o.TotalAmount))]);
 
         ReportMetric Metric(string uk, string en, IComparable value) => new(L(language, uk, en), Format(value, culture));
-    }
-
-    private static IReadOnlyList<OrderReportItemDto> SampleOrders(ReportLayout layout, DateTime start, string language)
-    {
-        (string Code, string Name, string Category)[] examples =
-        [
-            ("NewOrder", "New order", "New"), ("Registered", "Registered order", "InProgress"),
-            ("Shipped", "Shipped order", "Shipped"), ("Invoiced", "Invoiced order", "Completed")
-        ];
-        return examples.Select((example, index) =>
-        {
-            string status = layout.Status ?? example.Code;
-            var chosen = examples.FirstOrDefault(item => item.Code == status);
-            string category = layout.Category ?? chosen.Category ?? example.Category;
-            return new OrderReportItemDto(index + 1, $"TEST-{index + 1:D3}",
-                $"{L(language, "Тестовий клієнт", "Sample customer")} {index + 1}",
-                status, chosen.Name ?? status, (index + 1) * 245.50m, start.AddHours(9 + index), category);
-        }).ToArray();
     }
 
     private static IReadOnlyList<ReportTableGroup> MakeGroups(IReadOnlyList<Dictionary<string, IComparable>> rows,

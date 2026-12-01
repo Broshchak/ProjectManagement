@@ -23,7 +23,7 @@ internal static class ReportCatalog
     private static readonly ReportSource[] Sources =
     [
         new(new(Orders, "Замовлення", "Orders"),
-            [new("number", "Номер", "Number"), new("date", "Дата", "Date"), Status, Category, Customer, Amount],
+            [new("number", "Номер", "Number"), new("date", "Дата створення", "Creation date"), Status, Category, Customer, Amount],
             ["status", "category"], new(Orders, ["number", "date", "status", "amount"], "date", Descending: true)),
         new(new(Products, "Товари в замовленнях", "Products in orders"),
             [Product, Category, Quantity, Amount], ["category"],

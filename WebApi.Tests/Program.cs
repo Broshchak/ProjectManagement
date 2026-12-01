@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Application;
 using Application.Common.Interfaces;
@@ -868,14 +869,21 @@ internal static class TestRunner
             var previewRequest = new GenerateReportPdf(Draft: layout, Title: "Тестовий звіт");
             byte[] previewPdf = await CheckPdfAsync(await http.PostAsJsonAsync("/api/reports/pdf/preview", previewRequest));
             await service.PreviewAsync(previewRequest, "Admin", default);
-            var sample = capture.Document!;
-            var sampleRows = sample.Groups.SelectMany(group => group.Rows).ToArray();
-            Check(sampleRows.Length == 4 && sampleRows.All(row => row[0].StartsWith("Тестовий клієнт") && row[1].StartsWith("TEST-")) &&
-                sample.Context?.Contains("Тестові дані") == true && sample.Headers.SequenceEqual(new[] { "Клієнт", "Номер", "Дата", "Сума" }),
-                "Preview used live data or ignored the draft");
+            var preview = capture.Document!;
+            await service.GenerateAsync(previewRequest, "Admin", default);
+            var generated = capture.Document!;
+            Check(JsonSerializer.Serialize(preview with { GeneratedAt = generated.GeneratedAt }) == JsonSerializer.Serialize(generated) &&
+                preview.Headers.SequenceEqual(new[] { "Клієнт", "Номер", "Дата створення", "Сума" }) &&
+                preview.Groups.SelectMany(group => group.Rows).Count() == 92,
+                "Order preview did not match the live report for the draft");
             await service.GenerateAsync(new GenerateReportPdf(TemplateId: id, ExpectedVersion: version + 1, Language: "en"), "Admin", default);
             var document = capture.Document!;
-            var numbers = document.Groups.SelectMany(g => g.Rows).Select(row => row[1]).ToArray();
+            var orderRows = document.Groups.SelectMany(g => g.Rows).ToArray();
+            var numbers = orderRows.Select(row => row[1]).ToArray();
+            Check(document.Headers[2] == "Creation date" &&
+                orderRows.Single(row => row[1] == "PDF-first")[2] == "25.10.2026 00:00" &&
+                orderRows.Single(row => row[1] == "PDF-last")[2] == "25.10.2026 23:59",
+                "Order report did not show the creation time of each order in Kyiv");
             Check(numbers.Length == 92 && numbers.Contains("PDF-first") && numbers.Contains("PDF-last") &&
                 !numbers.Contains("PDF-before") && !numbers.Contains("PDF-after"), "Kyiv DST period selected incorrect rows");
             Check(document.Summary.Any(metric => metric.Label == "Amount" && metric.Value == "2,270.56"),
@@ -883,8 +891,18 @@ internal static class TestRunner
             var kyivSummary = await Get("/api/reports/orders?from=2026-10-25&to=2026-10-25&kyiv=true");
             Check((int)kyivSummary["totalOrders"]! == 92 && (decimal)kyivSummary["totalAmount"]! == 2270.56m,
                 "WPF JSON statistics and PDF use different report periods");
-            foreach (string preset in new[] { "products", "low-stock" })
-                await CheckPdfAsync(await http.PostAsJsonAsync("/api/reports/pdf", new GenerateReportPdf(Preset: preset, Language: "en")));
+            foreach (string preset in new[] { "summary", "products", "low-stock" })
+            {
+                var request = new GenerateReportPdf(Preset: preset, From: preset == "low-stock" ? null : day,
+                    To: preset == "low-stock" ? null : day, Language: "en");
+                await CheckPdfAsync(await http.PostAsJsonAsync("/api/reports/pdf", request));
+                await service.PreviewAsync(request, "Admin", default);
+                preview = capture.Document!;
+                await service.GenerateAsync(request, "Admin", default);
+                generated = capture.Document!;
+                Check(JsonSerializer.Serialize(preview with { GeneratedAt = generated.GeneratedAt }) == JsonSerializer.Serialize(generated),
+                    $"Preview for {preset} did not match the live report");
+            }
 
             if (Environment.GetEnvironmentVariable("CODEX_REPORT_QA_DIR") is { Length: > 0 } qa)
             {

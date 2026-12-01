@@ -234,17 +234,25 @@ public sealed class ReportTemplateViewModel : INotifyPropertyChanged
         var to = Day(To);
         if (UsesPeriod && (from is null || to is null || from > to))
             throw new InvalidOperationException(T["InvalidReportRange"]);
+        var layout = CanEdit ? BuildLayout() : null;
         string language = T.LanguageCode;
-        var request = selectedTemplate is { } saved && (action == ReportPdfAction.Save || !CanEdit)
+        var request = selectedTemplate is { } saved && (layout is null || MatchesTemplate(saved, layout))
             ? new GenerateReportPdf(TemplateId: saved.Id, ExpectedVersion: saved.Version, From: from, To: to, Language: language)
-            : CanEdit
-                ? new GenerateReportPdf(Draft: BuildLayout(),
-                    Title: preview && string.IsNullOrWhiteSpace(Name) ? selectedSource!.Name : Name,
+            : layout is not null
+                ? new GenerateReportPdf(Draft: layout, Title: string.IsNullOrWhiteSpace(Name) ? selectedSource!.Name : Name,
                     From: from, To: to, Language: language)
                 : new GenerateReportPdf(Preset: selectedSource!.Code, From: from, To: to, Language: language);
         var result = preview ? await api.PreviewReportPdfAsync(request) : await api.GenerateReportPdfAsync(request);
         if (isCurrent() && await deliver(result, action) && isCurrent() && !preview)
             Message = T[action == ReportPdfAction.Print ? "PdfPrinted" : "PdfSaved"];
+    }
+
+    private bool MatchesTemplate(ReportTemplate template, ReportLayout layout)
+    {
+        var saved = template.Layout;
+        // The request carries the selected period separately from the saved layout.
+        return Name == template.Name && layout.Columns.SequenceEqual(saved.Columns) &&
+            (layout with { Columns = saved.Columns, DefaultFrom = saved.DefaultFrom, DefaultTo = saved.DefaultTo }) == saved;
     }
 
     private ReportLayout BuildLayout() => new(selectedSource!.Code!, Columns.Select(column => column.Code!).ToArray(),

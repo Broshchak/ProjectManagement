@@ -739,17 +739,29 @@ internal static class Program
                 "Builder lost the chosen column order");
             editor.PreviewCommand.Execute(null);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Check(server.Paths.Last() == "/api/reports/pdf/preview" && server.Bodies.Last()!.Contains("\"draft\":{") &&
-                deliveries.SequenceEqual(new[] { ReportPdfAction.Preview }), "Draft did not use the sample preview endpoint");
+            var savedRequest = server.Bodies.Last();
+            Check(server.Paths.Last() == "/api/reports/pdf/preview" && savedRequest!.Contains("\"templateId\":7") &&
+                savedRequest.Contains("\"expectedVersion\":2"), "Preview did not use the saved template version");
             editor.DownloadCommand.Execute(null);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Check(server.Paths.Last() == "/api/reports/pdf" && server.Bodies.Last()!.Contains("\"templateId\":7") &&
-                server.Bodies.Last()!.Contains("\"expectedVersion\":2") && deliveries.SequenceEqual(new[] { ReportPdfAction.Preview, ReportPdfAction.Save }),
-                "Download did not use the saved template version");
+            Check(server.Paths.Last() == "/api/reports/pdf" && server.Bodies.Last() == savedRequest,
+                "Download did not use the same saved template version as preview");
+
+            editor.Status = "Registered";
+            editor.PreviewCommand.Execute(null);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var draftRequest = server.Bodies.Last();
+            Check(server.Paths.Last() == "/api/reports/pdf/preview" && draftRequest!.Contains("\"draft\":{") &&
+                draftRequest.Contains("\"status\":\"Registered\""), "Preview did not use the current draft filter");
+            editor.DownloadCommand.Execute(null);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(server.Paths.Last() == "/api/reports/pdf" && server.Bodies.Last() == draftRequest,
+                "Download did not use the same draft as preview");
             editor.PrintCommand.Execute(null);
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Check(server.Paths.Last() == "/api/reports/pdf" && server.Bodies.Last()!.Contains("\"draft\":{") &&
-                deliveries.Last() == ReportPdfAction.Print, "Print did not use the current layout with live data");
+            Check(server.Paths.Last() == "/api/reports/pdf" && server.Bodies.Last() == draftRequest &&
+                deliveries.SequenceEqual(new[] { ReportPdfAction.Preview, ReportPdfAction.Save, ReportPdfAction.Preview,
+                    ReportPdfAction.Save, ReportPdfAction.Print }), "Print did not use the same draft as preview and download");
 
             string folder = Path.Combine(AppContext.BaseDirectory, "qa");
             Directory.CreateDirectory(folder);
