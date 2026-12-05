@@ -32,7 +32,7 @@ public sealed class KanbanColumn : INotifyPropertyChanged
 
     public decimal Total => Orders.Sum(order => order.Total);
 
-    public string TotalText => $"{Total:N2} грн";
+    public string TotalText => LocalizationManager.Instance.Format("Money", Total);
 
     public void RefreshMetrics()
     {

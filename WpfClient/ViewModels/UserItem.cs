@@ -3,7 +3,7 @@ using System.Runtime.CompilerServices;
 
 namespace WpfClient.ViewModels;
 
-public sealed class TestUser : INotifyPropertyChanged
+public sealed class UserItem : INotifyPropertyChanged
 {
     public int Id { get; set; }
     private string _login;
@@ -14,7 +14,7 @@ public sealed class TestUser : INotifyPropertyChanged
     private bool _telegramAllowed;
     private long? _telegramUserId;
 
-    public TestUser(string login, string fullName, string roleName, string password)
+    public UserItem(string login, string fullName, string roleName, string password)
     {
         _login = login;
         _fullName = fullName;
@@ -146,7 +146,7 @@ public sealed class TestUser : INotifyPropertyChanged
 
     public bool TelegramActive => TelegramAllowed && TelegramUserId.HasValue;
 
-    public string TelegramAllowedText => TelegramAllowed ? "Дозволено" : "Заборонено";
+    public string TelegramAllowedText => WpfClient.Models.LocalizationManager.Instance[TelegramAllowed ? "Allowed" : "Denied"];
 
     public string TelegramUserIdText => TelegramUserId?.ToString() ?? "-";
 

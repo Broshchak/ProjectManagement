@@ -141,7 +141,13 @@ public sealed class MockOrdersApiClient : IOrdersApiClient, IOrderEditingApiClie
     public async Task<OrderDetail?> GetOrderDetailsAsync(int orderId, CancellationToken cancellationToken = default)
     {
         await Task.Delay(150, cancellationToken);
-        return _orderDetails.GetValueOrDefault(orderId);
+        return WithTimeline(_orderDetails.GetValueOrDefault(orderId));
+    }
+
+    private static OrderDetail? WithTimeline(OrderDetail? order)
+    {
+        if (order is not null) order.StatusHistory = OrderStatusHistoryItem.Timeline(order.StatusHistory, order.IsStatusFinal, DateTime.UtcNow);
+        return order;
     }
 
     public async Task<OrderDetail> CreateOrderAsync(CreateOrderRequest request, CancellationToken cancellationToken = default)
@@ -279,7 +285,7 @@ public sealed class MockOrdersApiClient : IOrdersApiClient, IOrderEditingApiClie
             listItem.Status = nextStatus;
         }
 
-        return orderDetails;
+        return WithTimeline(orderDetails)!;
     }
 
     public async Task<IReadOnlyList<ProductListItem>> GetProductsAsync(CancellationToken cancellationToken = default)

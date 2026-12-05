@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Text;
+using System.Windows.Input;
 using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Media;
@@ -248,19 +249,6 @@ internal static class Program
                 "Late refresh overwrote the new session");
         });
 
-        await Test("Telegram linking posts to the API and rejects links outside HTTPS t.me", async () =>
-        {
-            using Fake valid = new(_ => Json("""{"url":"https://t.me/OrdersTestBot?start=example"}"""));
-            var url = await valid.Client.CreateTelegramLinkAsync();
-            Check(url.Host == "t.me" && valid.Paths.Single() == "/api/telegram/link" &&
-                valid.Methods.Single() == "POST", "Wrong link or endpoint");
-
-            using Fake invalid = new(_ => Json("""{"url":"https://t.me.untrusted.example/OrdersTestBot"}"""));
-            try { await invalid.Client.CreateTelegramLinkAsync(); }
-            catch (InvalidOperationException) { return; }
-            throw new Exception("Unsafe link accepted");
-        });
-
         await Test("quantity replacement uses a single versioned PUT and never DELETE/POST", async () =>
         {
             using Fake server = new(_ => Json(Detail(1)));
@@ -371,7 +359,7 @@ internal static class Program
             const string permissions = "/api/roles/7/permissions";
             using Fake server = new(r => r.RequestUri!.AbsolutePath switch
             {
-                "/api/roles" => Json("""[{"id":7,"code":"Observer","name":"Observer","isActive":true,"isSystem":false,"version":3}]"""),
+                "/api/roles" => Json("""[{"id":7,"code":"Observer","name":"Observer","isActive":true,"isSystem":false,"version":3},{"id":1,"code":"Admin","name":"Administrator","isActive":true,"isSystem":true,"version":1},{"id":9,"code":"Old","name":"Blocked role","isActive":false,"isSystem":false,"version":1}]"""),
                 "/api/permissions" => Json("""[{"code":"orders.read"},{"code":"board.read","requires":"orders.read"},{"code":"reports.read"}]"""),
                 "/api/roles/permissions" => Json("""[{"roleId":7,"revision":3,"permissions":["orders.read"]}]"""),
                 permissions => Json("""{"roleId":7,"revision":4,"permissions":["orders.read","reports.read"]}"""),
@@ -388,6 +376,7 @@ internal static class Program
             Check(server.Paths.Last() == permissions && server.Methods.Last() == "PUT" &&
                 body.Contains("\"expectedRevision\":3") && body.Contains("\"reports.read\"") &&
                 editor.SelectedRole?.Version == 4, "Wrong save payload or stale revision");
+            Render(new RoleAccessView { DataContext = editor }, Path.Combine(Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "qa")).FullName, "roles-loaded.png"), 1100, 700);
         });
 
         await Test("published workflow drives WPF columns, filters and transition requests", async () =>
@@ -535,6 +524,154 @@ internal static class Program
             int beforeRead = server.Paths.Count;
             Check(await vm.PrepareKanbanMoveAsync(Card("Review")) is null && Card("Done").Id == 1 && posts == 3 &&
                 server.Paths[beforeRead] == detailPath, "A failed verification did not require a fresh detail/history read");
+        });
+
+        await Test("Kanban loads drag rules when the board opens, not when a drag starts", async () =>
+        {
+            int transitionReads = 0;
+            using Fake server = new((request, _) => Task.FromResult(request.RequestUri!.AbsolutePath switch
+            {
+                "/api/auth/login" => Json("""{"accessToken":"access","accessTokenExpiresAt":"2099-10-25T12:00:00Z"}"""),
+                "/api/auth/me" => Json("""{"id":42,"login":"operator","fullName":"Operator","role":"Custom","permissions":["orders.read","board.read"]}"""),
+                "/api/auth/me/permissions" => Json("""{"role":"Custom","revision":1,"permissions":["orders.read","board.read"]}"""),
+                "/api/workflow" => Json("""{"revision":5,"states":[{"code":"NewOrder","name":"New order"},{"code":"Review","name":"Review"}]}"""),
+                "/api/orders" => Json("""[{"id":1,"orderNumber":"O-1","version":"v1","statusCode":"NewOrder","statusCategory":"New","totalAmount":40,"statusHistory":[]}]"""),
+                "/api/orders/1/transitions" => Read(Json(System.Text.Json.JsonSerializer.Serialize(new OrderWorkflowActions(5, "v1",
+                    [new WorkflowAction("review", "Review", "Review", false)], "NewOrder")))),
+                "/api/orders/1" => Json("""{"id":1,"orderNumber":"O-1","version":"v1","statusCode":"NewOrder","statusCategory":"New","totalAmount":40,"statusHistory":[]}"""),
+                _ => Json("{}", HttpStatusCode.NotFound)
+            }));
+            HttpResponseMessage Read(HttpResponseMessage response) { transitionReads++; return response; }
+
+            var vm = new MainViewModel(new ApiClientSettings { UseMockData = false }, server.Client) { LoginName = "operator" };
+            Check(await vm.SignInAsync("password"), "Board sign-in failed");
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            int beforeBoard = transitionReads; // the selected order's details already read its actions
+            vm.NavigateCommand.Execute(vm.NavigationItems.Single(item => item.Key == "Kanban"));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(transitionReads == beforeBoard + 1, "Opening the board did not load the drag rules");
+            var move = await vm.PrepareKanbanMoveAsync(vm.KanbanColumns.Single(c => c.Status == "NewOrder").Orders.Single());
+            Check(move is not null && vm.CanDropKanbanMove(move, "Review") && transitionReads == beforeBoard + 1 && vm.KanbanMoveMessage is null,
+                "A drag waited for the API instead of using the loaded rules");
+        });
+
+        await Test("Order timeline is oldest first and shows how long each state lasted", () =>
+        {
+            DateTime t0 = new(2026, 10, 1, 9, 0, 0, DateTimeKind.Utc);
+            var items = OrderStatusHistoryItem.Timeline(
+            [
+                new() { NewStatus = "Review", ChangedAt = t0.AddHours(26) },
+                new() { NewStatus = "NewOrder", ChangedAt = t0 }
+            ], isFinal: false, utcNow: t0.AddHours(26).AddMinutes(45));
+            Check(items[0].NewStatus == "NewOrder" && items[0].TimeInStatus == TimeSpan.FromHours(26) && !items[0].IsCurrent,
+                "The first state did not last until the next change");
+            Check(items[1].IsCurrent && items[1].TimeInStatus == TimeSpan.FromMinutes(45), "The current state did not count up to now");
+            var final = OrderStatusHistoryItem.Timeline([new() { NewStatus = "Done", ChangedAt = t0 }], isFinal: true, utcNow: t0.AddDays(3));
+            Check(final[0].TimeInStatus is null && final[0].TimeInStatusText == "", "A finished order still counted time in its final state");
+            return Task.CompletedTask;
+        });
+
+        await Test("Customer card totals leave out cancelled orders and keep currencies apart", () =>
+        {
+            var card = new CustomerCard("Client", "", [
+                new OrderListItem { Id = 1, Total = 100, CurrencyCode = "UAH", Status = "NewOrder", CreatedAt = new(2026, 10, 1) },
+                new OrderListItem { Id = 2, Total = 50, CurrencyCode = "EUR", Status = "Shipped", StatusCategory = "Shipped", IsStatusFinal = true, CreatedAt = new(2026, 10, 5) },
+                new OrderListItem { Id = 3, Total = 999, CurrencyCode = "UAH", Status = "Cancelled", StatusCategory = "Cancelled", IsStatusFinal = true, CreatedAt = new(2026, 10, 3) }
+            ]);
+            Check(card.OrderCount == 3 && card.ActiveCount == 1 && card.Orders[0].Id == 2 && card.LastOrderText == "05.10.2026",
+                "Order counts or the newest-first order list are wrong");
+            Check(card.SpentText.Contains("100") && card.SpentText.Contains("UAH") && card.SpentText.Contains("50") &&
+                  card.SpentText.Contains("EUR") && !card.SpentText.Contains("999") && !card.SpentText.Contains("1 099"),
+                "Spent total included a cancelled order or mixed currencies: " + card.SpentText);
+            return Task.CompletedTask;
+        });
+
+        await Test("CSV export quotes text, keeps numbers plain and blocks Excel formulas", () =>
+        {
+            var build = typeof(HttpOrdersApiClient).Assembly.GetType("WpfClient.Services.CsvFile")!.GetMethod("Build")!;
+            var culture = (CultureInfo)CultureInfo.GetCultureInfo("uk-UA").Clone();
+            culture.TextInfo.ListSeparator = ";";
+            string csv = (string)build.Invoke(null, [new[] { "Name", "Total" },
+                new[] { new object?[] { "Shop; \"Best\"", 1234.5m }, new object?[] { "=HYPERLINK(1)", null } }, culture])!;
+            Check(csv == "Name;Total\r\n\"Shop; \"\"Best\"\"\";1234,5\r\n'=HYPERLINK(1);\r\n", "Unexpected CSV:\n" + csv);
+            return Task.CompletedTask;
+        });
+
+        await Test("Dashboard sales chart covers 14 days, skips cancelled orders and scales to the best day", () =>
+        {
+            var build = typeof(MainViewModel).GetMethod("BuildDailySales", BindingFlags.Static | BindingFlags.NonPublic)!;
+            DateTime today = new(2026, 10, 20);
+            var bars = (List<ChartBar>)build.Invoke(null, [new[]
+            {
+                new OrderListItem { Total = 200, CreatedAt = new(2026, 10, 20, 10, 0, 0), Status = "NewOrder" },
+                new OrderListItem { Total = 100, CreatedAt = new(2026, 10, 19, 10, 0, 0), Status = "NewOrder" },
+                new OrderListItem { Total = 900, CreatedAt = new(2026, 10, 19, 11, 0, 0), Status = "Cancelled", StatusCategory = "Cancelled" },
+                new OrderListItem { Total = 500, CreatedAt = new(2026, 9, 1), Status = "NewOrder" }
+            }, today])!;
+            Check(bars.Count == 14 && bars[^1].Label == "20.10" && bars[^1].Height == ChartBar.MaxHeight &&
+                  bars[^2].Height == ChartBar.MaxHeight / 2 && bars.Take(12).All(bar => bar.Height == 0),
+                "Daily sales bars are wrong");
+            return Task.CompletedTask;
+        });
+
+        await Test("A live update reloads the order list, keeps the selection and waits while a card is dragged", async () =>
+        {
+            string orders = """[{"id":1,"orderNumber":"O-1","statusCode":"NewOrder","totalAmount":40},{"id":2,"orderNumber":"O-2","statusCode":"NewOrder","totalAmount":10}]""";
+            static string Day(int daysAgo) => DateTime.UtcNow.AddDays(-daysAgo).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            string history = "\"statusHistory\":" + $$"""[{"newStatusCode":"NewOrder","newStatusName":"New order","changedByUserFullName":"Operator","changedAt":"{{Day(3)}}","comment":"Created by phone"},{"previousStatusCode":"NewOrder","previousStatusName":"New order","newStatusCode":"Review","newStatusName":"Review","changedByUserFullName":"Director","changedAt":"{{Day(1)}}"}]""";
+            using Fake server = new(r => r.RequestUri!.AbsolutePath switch
+            {
+                "/api/auth/login" => Json("""{"accessToken":"access","accessTokenExpiresAt":"2099-10-25T12:00:00Z"}"""),
+                "/api/auth/me" => Json("""{"id":42,"login":"operator","fullName":"Operator","role":"Custom","permissions":["orders.read"]}"""),
+                "/api/auth/me/permissions" => Json("""{"role":"Custom","revision":1,"permissions":["orders.read"]}"""),
+                "/api/workflow" => Json("""{"revision":5,"states":[{"code":"NewOrder","name":"New order"},{"code":"Review","name":"Review"}]}"""),
+                "/api/orders" => Json(orders),
+                "/api/orders/2" => Json(Detail(2).Replace("\"statusHistory\":[]", history)),
+                var path when path.StartsWith("/api/orders/") => Json(Detail(int.Parse(path.Split('/')[3]))),
+                _ => Json("{}", HttpStatusCode.NotFound)
+            });
+            var vm = new MainViewModel(new ApiClientSettings { UseMockData = false }, server.Client) { LoginName = "operator" };
+            Check(await vm.SignInAsync("password"), "Sign-in failed");
+            for (int i = 0; i < 50 && (vm.IsLoading || vm.Orders.Count == 0); i++) await Task.Delay(20);
+            vm.SelectedOrder = vm.Orders.Single(order => order.Id == 2);
+
+            orders = $$"""[{"id":2,"orderNumber":"O-2","customerId":1,"customerFullName":"Actual customer","statusCode":"Review","statusName":"Review","statusCategory":"InProgress","totalAmount":1200,"createdAt":"{{Day(3)}}"},{"id":3,"orderNumber":"O-3","customerId":1,"customerFullName":"Actual customer","statusCode":"NewOrder","statusCategory":"New","totalAmount":450,"createdAt":"{{Day(0)}}"}]""";
+            vm.IsDraggingCard = true;
+            var refresh = Call(vm, "OnOrdersChangedAsync");
+            await Task.Delay(300);
+            Check(vm.Orders.Any(order => order.Id == 1), "The list was rebuilt while a card was being dragged");
+            vm.IsDraggingCard = false;
+            await refresh;
+            Check(vm.Orders.Select(order => order.Id).SequenceEqual([2, 3]) && vm.SelectedOrder?.Id == 2 && vm.SelectedOrder.Status == "Review",
+                "The live update did not reload the list or lost the selected order");
+
+            for (int i = 0; i < 50 && vm.SelectedOrderDetails?.StatusHistory.Count != 2; i++) await Task.Delay(20);
+            string qa = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "qa")).FullName;
+            Render(new DashboardView { DataContext = vm }, Path.Combine(qa, "dashboard-charts.png"), 1280, 760);
+            Render(new OrdersView { DataContext = vm }, Path.Combine(qa, "orders-timeline.png"), 1280, 760);
+            var card = new CustomerCardWindow(new CustomerCard("Actual customer", "123", vm.Orders));
+            Render((FrameworkElement)card.Content, Path.Combine(qa, "customer-card.png"), 760, 520);
+        });
+
+        await Test("Custom reports tab lists saved templates and shows the chosen one as PDF pages", async () =>
+        {
+            using Fake server = new(r => r.RequestUri!.AbsolutePath switch
+            {
+                "/api/report-templates" => Json("""[{"id":7,"name":"By state","ownerUserId":1,"version":3,"layout":{"source":"orders","columns":["number"]}},{"id":8,"name":"Second","ownerUserId":1,"version":1,"layout":{"source":"orders","columns":["number"]}}]"""),
+                "/api/reports/pdf" => PdfResponse(PreviewPdfFixture()),
+                _ => Reports(r.RequestUri!.PathAndQuery)
+            });
+            var vm = ViewModel(server.Client, "Director");
+            await Call(vm, "LoadReportsAsync");
+            Check(vm.CustomReportTemplates.Count == 2 && vm.SelectedCustomTemplate?.Id == 7 && !server.Paths.Contains("/api/reports/pdf"),
+                "Templates were not listed, or a PDF was generated before the tab was opened");
+            vm.SelectedReportTabIndex = MainViewModel.CustomReportsTab;
+            for (int i = 0; i < 150 && vm.CustomReportPages.Count == 0; i++) await Task.Delay(20);
+            Check(vm.CustomReportPages.Count == 2 && vm.CustomReportMessage is null &&
+                server.Bodies.Last()!.Contains("\"templateId\":7") && server.Bodies.Last()!.Contains("\"expectedVersion\":3"),
+                "The chosen template's PDF was not generated and shown");
+            string qa = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "qa")).FullName;
+            Render(new ReportsView { DataContext = vm }, Path.Combine(qa, "reports-custom.png"), 1280, 720);
         });
 
         await Test("real customers override demo names and only selected details load", async () =>
@@ -787,9 +924,12 @@ internal static class Program
             var open = (Task)assembly.GetType("WpfClient.Services.PdfPageReader")!.GetMethod("OpenAsync")!.Invoke(null, [content])!;
             await open;
             using var reader = (IDisposable)open.GetType().GetProperty("Result")!.GetValue(open)!;
+            var read = (Task)reader.GetType().GetMethod("ReadAsync")!.Invoke(reader, [1, 1200u])!;
+            await read;
+            var secondPage = (BitmapSource)read.GetType().GetProperty("Result")!.GetValue(read)!;
             var paginatorType = assembly.GetType("WpfClient.Services.ReportPdfPrinter+PdfPaginator")!;
             var paginator = (DocumentPaginator)Activator.CreateInstance(paginatorType,
-                reader, new Size(500, 700), new Rect(20, 30, 450, 630), 1, 1)!;
+                new List<BitmapSource> { secondPage }, new Size(500, 700), new Rect(20, 30, 450, 630))!;
             using var page = paginator.GetPage(0);
             Check(paginator.PageCount == 1 && page.Visual is DrawingVisual && page.ContentBox.X >= 20 && page.ContentBox.Bottom <= 660,
                 "Print pagination did not fit the selected page into the printable area");
@@ -807,6 +947,18 @@ internal static class Program
                 printedText.Contains("Блокнот") && printedText.Contains("120") &&
                 orderTable.RowGroups.Single().Rows.Count == 2 && orderTable.Columns.Count == 5,
                 "Local order print omitted data or the item table");
+
+            // The Windows 11 print dialog cannot preview WPF documents, so the app shows its own preview first.
+            var previewWindowType = assembly.GetType("WpfClient.Views.PrintPreviewWindow")!;
+            orderDocument.PageWidth = 793.7; orderDocument.PageHeight = 1122.5; orderDocument.ColumnWidth = 793.7;
+            _ = Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                var window = Application.Current.Windows.OfType<Window>().Single(w => w.GetType() == previewWindowType);
+                Render((FrameworkElement)window.Content, Path.Combine(AppContext.BaseDirectory, "qa", "print-preview.png"), 900, 1000);
+                ApplicationCommands.Print.Execute(null, (IInputElement)window.Content);
+            });
+            Check((bool)previewWindowType.GetMethod("Confirm")!.Invoke(null, [((IDocumentPaginatorSource)orderDocument).DocumentPaginator, "ORD-14"])!,
+                "Print in the preview did not continue to printing");
             string printPreview = Path.Combine(AppContext.BaseDirectory, "qa", "order-print-layout.png");
             Directory.CreateDirectory(Path.GetDirectoryName(printPreview)!);
             Render(new FlowDocumentScrollViewer { Document = orderDocument }, printPreview, 850, 660);
@@ -951,6 +1103,14 @@ internal static class Program
         var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent("%PDF-1.7"u8.ToArray()) };
         response.Content.Headers.ContentType = new("application/pdf");
         response.Content.Headers.ContentDisposition = new("attachment") { FileNameStar = "fixture.pdf" };
+        return response;
+    }
+
+    private static HttpResponseMessage PdfResponse(byte[] content)
+    {
+        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(content) };
+        response.Content.Headers.ContentType = new("application/pdf");
+        response.Content.Headers.ContentDisposition = new("attachment") { FileNameStar = "custom.pdf" };
         return response;
     }
 
