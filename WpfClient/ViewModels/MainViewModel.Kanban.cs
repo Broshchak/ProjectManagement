@@ -14,6 +14,7 @@ public sealed partial class MainViewModel
     private long _boardWorkflowRevision;
     private int _kanbanPreparationVersion;
     private string? _kanbanMoveMessage;
+    private Dictionary<int, Task<OrderWorkflowActions?>> _kanbanRules = [];
 
     public string? KanbanMoveMessage
     {
@@ -38,7 +39,8 @@ public sealed partial class MainViewModel
         int session = _sessionVersion;
         int preparation = ++_kanbanPreparationVersion;
         _preparedKanbanMove = null;
-        KanbanMoveMessage = T["KanbanChecking"];
+        _kanbanRules.TryGetValue(order.Id, out var preloaded);
+        if (preloaded is not { IsCompletedSuccessfully: true, Result: not null }) KanbanMoveMessage = T["KanbanChecking"];
 
         if (_kanbanNeedsVerification.Contains(order.Id))
         {
@@ -48,7 +50,7 @@ public sealed partial class MainViewModel
 
         try
         {
-            var snapshot = await api.GetOrderTransitionsAsync(order.Id);
+            var snapshot = (preloaded is null ? null : await preloaded) ?? await api.GetOrderTransitionsAsync(order.Id);
             if (!IsCurrentPreparation()) return null;
             if (!CanPrepareKanbanMove(order))
             {
@@ -59,6 +61,7 @@ public sealed partial class MainViewModel
                 throw new InvalidOperationException(T["KanbanSnapshotUnavailable"]);
             if (snapshot.StatusCode != order.Status || snapshot.WorkflowRevision != _boardWorkflowRevision)
             {
+                _kanbanRules.Remove(order.Id);
                 await LoadClientDataAsync();
                 if (IsCurrentPreparation()) KanbanMoveMessage = T["WorkflowOrderConflict"];
                 return null;
@@ -97,6 +100,7 @@ public sealed partial class MainViewModel
         if (!CanDropKanbanMove(move, status) || !move.Actions.Contains(action) || action.TargetStatus != status ||
             _apiClient is not IWorkflowApiClient api) return;
         _preparedKanbanMove = null;
+        _kanbanRules.Remove(move.OrderId);
         if (action.RequiresComment && string.IsNullOrWhiteSpace(comment))
         {
             KanbanMoveMessage = T["WorkflowCommentRequired"];
@@ -145,6 +149,7 @@ public sealed partial class MainViewModel
     {
         if (session != _sessionVersion || !CanUseKanbanMove) return;
         _kanbanNeedsVerification.Add(id);
+        _kanbanRules.Remove(id);
         try
         {
             var order = await _apiClient.GetOrderDetailsAsync(id);
@@ -197,11 +202,31 @@ public sealed partial class MainViewModel
     private string KanbanError(Exception error, string key) =>
         error is ApiException { StatusCode: HttpStatusCode.Forbidden } ? T["KanbanAccessDenied"] : T[key] + " " + error.Message;
 
+    // Loads the drag rules of every open card when the board is shown, so a drag starts without an API round trip.
+    // A rule that failed to load is null, and the drag then asks the API itself.
+    private void PreloadKanbanRules()
+    {
+        _kanbanRules = [];
+        if (!CanUseKanbanMove || _apiClient is not IWorkflowApiClient api) return;
+        var gate = new SemaphoreSlim(4);
+        foreach (var order in _allOrders.Where(order => !order.IsStatusFinal))
+            _kanbanRules[order.Id] = Load(order.Id);
+
+        async Task<OrderWorkflowActions?> Load(int id)
+        {
+            await gate.WaitAsync();
+            try { return await api.GetOrderTransitionsAsync(id); }
+            catch { return null; }
+            finally { gate.Release(); }
+        }
+    }
+
     private void ResetKanbanMove()
     {
         _kanbanPreparationVersion++;
         _boardWorkflowRevision = 0;
         _preparedKanbanMove = null;
+        _kanbanRules = [];
         _kanbanNeedsVerification.Clear();
         KanbanMoveMessage = null;
     }

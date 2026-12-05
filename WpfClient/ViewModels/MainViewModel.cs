@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -25,12 +24,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private IReadOnlyList<string> _roleOptions = ["Admin", "Manager", "Viewer", "Director"];
     private readonly List<OrderListItem> _allOrders = [];
     private readonly List<ProductListItem> _allProducts = [];
-    private readonly ObservableCollection<TestUser> _serverUsers = [];
-    private bool _usersAvailable;
     private bool _customersAvailable;
-    private string? _usersLoadError;
     private int _currentUserId;
-    private bool _isUserSaving;
     private readonly ObservableCollection<KanbanColumn> kanbanColumns = [
         new() { Status = "NewOrder" },
         new() { Status = "Registered" },
@@ -41,59 +36,37 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ];
     private NavigationItem _selectedItem;
     private UserControl _currentView;
-    private TestUser _selectedLoginUser;
-    private TestUser? _selectedUser;
+    private UserItem _selectedLoginUser;
     private OrderListItem? _selectedOrder;
     private OrderDetail? _selectedOrderDetails;
     private OrderDetailItem? _selectedOrderItem;
     private CustomerListItem? _selectedOrderCustomer;
     private ProductListItem? _selectedOrderItemProduct;
-    private ProductListItem? _selectedProduct;
     private ReportSummary _summary = new();
     private DateTime _reportDateFrom = DateTime.Today.AddMonths(-1);
     private DateTime _reportDateTo = DateTime.Today;
     private DateTime _todayReportDate = DateTime.Today;
     private int _todayReportTotalOrders;
     private decimal _todayReportTotalAmount;
-    private string _managerReportText = "Немає даних.";
+    private string _managerReportText = LocalizationManager.Instance["NoData"];
     private int _selectedReportTabIndex;
     private bool _isAuthenticated;
     private bool _isLoading;
     private bool _isOrderDetailsLoading;
     private bool _isOrderStatusActionRunning;
     private bool _isCreatingOrder;
-    private bool _isProductEditorOpen;
-    private bool _isEditingProduct;
-    private bool _isUserEditorOpen;
-    private bool _isEditingUser;
     private string? _loginError;
     private string? _apiErrorMessage;
     private string? _orderItemEditorError;
-    private string? _productEditorError;
-    private string? _userEditorError;
     private string? _currentUserName;
     private string? _currentRoleName;
     private string _orderSearchText = string.Empty;
     private string _orderStatusFilter = "";
     private string _kanbanSearchText = string.Empty;
     private string _kanbanStatusFilter = "";
-    private string _productSearchText = string.Empty;
-    private bool _showOnlyLowStockProducts;
-    private string _userLogin = string.Empty;
-    private string _userFullName = string.Empty;
-    private string _userRoleName = "Viewer";
-    private string _userPassword = string.Empty;
-    private bool _userIsActive = true;
-    private bool _userTelegramAllowed;
-    private string _userTelegramUserId = string.Empty;
     private string _orderNumber = string.Empty;
     private string _orderComment = string.Empty;
     private int _orderItemQuantity = 1;
-    private string _productName = string.Empty;
-    private string _productCategory = string.Empty;
-    private decimal _productPrice;
-    private int _productQuantity;
-    private bool _productIsActive = true;
     private LanguageOption _selectedLanguage;
 
     private int _detailVersion;
@@ -129,7 +102,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _selectedLanguage = LanguageOptions[0];
         T.PropertyChanged += (_, _) => RefreshLanguageText();
 
-        TestUsers = new ObservableCollection<TestUser>
+        TestUsers = new ObservableCollection<UserItem>
         {
             new("admin", "System Administrator", "Admin", "admin"),
             new("manager", "Order Manager", "Manager", "manager"),
@@ -166,13 +139,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             if (item is not NavigationItem target || !await RefreshAccessAsync() || !NavigationItems.Contains(target)) return;
             SelectedItem = target;
+            if (target.Key == "Kanban") PreloadKanbanRules();
             if (target.Key == "Roles" && _roleEditor is not null) await _roleEditor.LoadAsync();
             if (target.Key == "Workflow" && _workflowEditor is not null) await _workflowEditor.LoadAsync();
         });
 
         SignOutCommand = new RelayCommand(_ => { if (ConfirmDiscardWorkflow()) SignOut(); }, _ => IsAuthenticated);
-        LinkTelegramCommand = new RelayCommand(async _ => await LinkTelegramAsync(),
-            _ => CanLinkTelegram && !_telegramLinkPending);
         RefreshDataCommand = new RelayCommand(async _ => await LoadClientDataAsync(),
             _ => IsAuthenticated && !IsLoading && !IsOrderStatusActionRunning);
         RefreshReportsCommand = new RelayCommand(async _ => await LoadReportsAsync(), _ => IsAuthenticated && !IsLoading && !IsReportsLoading && CanViewReports);
@@ -181,6 +153,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         PrintOrderCommand = new RelayCommand(async _ => await PrintSelectedOrderAsync(), _ => CanPrintSelectedOrder());
         OpenReportTemplatesCommand = new RelayCommand(async _ => await OpenReportTemplatesAsync(), _ => CanUseReportPdf && !_reportPdfBusy);
         ClearOrderFiltersCommand = new RelayCommand(_ => ClearOrderFilters(), _ => HasOrderFilters);
+        OpenCustomerCardCommand = new RelayCommand(_ => OpenCustomerCard(), _ => SelectedOrderDetails is not null);
+        ExportOrdersCsvCommand = new RelayCommand(_ => ExportOrdersCsv(), _ => Orders.Count > 0);
+        ExportReportCsvCommand = new RelayCommand(_ => ExportReportCsv(), _ => ReportCsvRows() is { Count: > 0 });
         ClearKanbanFiltersCommand = new RelayCommand(_ => ClearKanbanFilters(), _ => HasKanbanFilters);
         ClearProductFiltersCommand = new RelayCommand(_ => ClearProductFilters(), _ => HasProductFilters);
         OpenProductPriceSearchCommand = new RelayCommand(_ => OpenProductPriceSearch(), _ => SelectedProduct is not null);
@@ -257,12 +232,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public ObservableCollection<LowStockProductReportItem> LowStockReport { get; } = [];
 
-    public ObservableCollection<TestUser> Users => IsMockMode ? TestUsers : _serverUsers;
-    public bool IsUserManagementAvailable => IsMockMode || _usersAvailable;
     public bool IsCustomerManagementAvailable => IsRealMode && _customersAvailable && CanManageOrders;
-    public bool IsUserEditorEnabled => !_isUserSaving;
-    public bool IsEditingUser => _isEditingUser;
-    public ObservableCollection<TestUser> TestUsers { get; }
+    public ObservableCollection<UserItem> TestUsers { get; }
 
     public IReadOnlyList<string> RoleOptions => _roleOptions;
 
@@ -271,34 +242,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ICommand NavigateCommand { get; }
 
     public ICommand SignOutCommand { get; }
-    public ICommand LinkTelegramCommand { get; }
-    public bool CanLinkTelegram => IsAuthenticated && _apiClient is ITelegramLinkApiClient &&
-        Can("telegram.link", CurrentRoleName is "Admin" or "Director");
-    private bool _telegramLinkPending;
-
-    private async Task LinkTelegramAsync()
-    {
-        if (_apiClient is not ITelegramLinkApiClient telegram || _telegramLinkPending) return;
-        int session = _sessionVersion;
-        _telegramLinkPending = true;
-        CommandManager.InvalidateRequerySuggested();
-        try
-        {
-            Uri link = await telegram.CreateTelegramLinkAsync();
-            if (session == _sessionVersion && IsAuthenticated)
-                Process.Start(new ProcessStartInfo { FileName = link.AbsoluteUri, UseShellExecute = true });
-        }
-        catch (Exception ex)
-        {
-            if (session == _sessionVersion) ApiErrorMessage = ex is ApiException ? ex.Message : T["TelegramLinkInvalid"];
-        }
-        finally
-        {
-            _telegramLinkPending = false;
-            CommandManager.InvalidateRequerySuggested();
-        }
-    }
-
     public ICommand RefreshDataCommand { get; }
 
     public ICommand RefreshReportsCommand { get; }
@@ -306,14 +249,11 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public ICommand ExportReportsToPdfCommand { get; }
 
     public ICommand ClearOrderFiltersCommand { get; }
+    public ICommand OpenCustomerCardCommand { get; }
+    public ICommand ExportOrdersCsvCommand { get; }
+    public ICommand ExportReportCsvCommand { get; }
 
     public ICommand ClearKanbanFiltersCommand { get; }
-
-    public ICommand ClearProductFiltersCommand { get; }
-
-    public ICommand OpenProductPriceSearchCommand { get; }
-
-    public ICommand OpenLowStockProductsCommand { get; }
 
     public ICommand ChangeOrderStatusCommand { get; }
 
@@ -329,24 +269,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public ICommand RemoveOrderItemCommand { get; }
 
-    public ICommand BeginAddProductCommand { get; }
-
-    public ICommand BeginEditProductCommand { get; }
-
-    public ICommand SaveProductCommand { get; }
-
-    public ICommand CancelProductEditCommand { get; }
-
-    public ICommand BeginAddUserCommand { get; }
-
-    public ICommand BeginEditUserCommand { get; }
-
-    public ICommand SaveUserCommand { get; }
-    public ICommand ChangeUserPasswordCommand { get; }
-
-    public ICommand CancelUserEditCommand { get; }
-
-    public TestUser SelectedLoginUser
+    public UserItem SelectedLoginUser
     {
         get => _selectedLoginUser;
         set
@@ -450,6 +373,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasLowStockProducts));
             OnPropertyChanged(nameof(TotalAmountReportText));
+            OnPropertyChanged(nameof(DailySales));
+            OnPropertyChanged(nameof(CategoryBars));
             CommandManager.InvalidateRequerySuggested();
         }
     }
@@ -573,6 +498,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
             _selectedReportTabIndex = value;
             OnPropertyChanged();
+            _ = LoadCustomReportAsync();
         }
     }
     public string OrderSearchText
@@ -740,7 +666,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     public bool IsEditingOrder => !IsCreatingOrder;
 
-    public string OrderDraftTotalText => $"{EditableOrderItems.Sum(item => item.LineTotal):N2} грн";
+    public string OrderDraftTotalText => T.Format("Money", EditableOrderItems.Sum(item => item.LineTotal));
 
     public OrderDetailItem? SelectedOrderItem
     {
@@ -886,340 +812,9 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    public TestUser? SelectedUser
-    {
-        get => _selectedUser;
-        set
-        {
-            if (_selectedUser == value)
-            {
-                return;
-            }
-
-            if (IsUserEditorOpen)
-            {
-                CloseUserEditor();
-            }
-
-            _selectedUser = value;
-            OnPropertyChanged();
-            CommandManager.InvalidateRequerySuggested();
-        }
-    }
-
-    public bool IsUserEditorOpen
-    {
-        get => _isUserEditorOpen;
-        private set
-        {
-            if (_isUserEditorOpen == value)
-            {
-                return;
-            }
-
-            _isUserEditorOpen = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public string UserEditorTitle => _isEditingUser ? T["UserEditorEdit"] : T["UserEditorNew"];
-
-    public string? UserEditorError
-    {
-        get => _userEditorError;
-        private set
-        {
-            if (_userEditorError == value)
-            {
-                return;
-            }
-
-            _userEditorError = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasUserEditorError));
-        }
-    }
-
     public bool HasUserEditorError => !string.IsNullOrWhiteSpace(UserEditorError);
 
-    public string UserLogin
-    {
-        get => _userLogin;
-        set
-        {
-            if (_userLogin == value)
-            {
-                return;
-            }
-
-            _userLogin = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public string UserFullName
-    {
-        get => _userFullName;
-        set
-        {
-            if (_userFullName == value)
-            {
-                return;
-            }
-
-            _userFullName = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public string UserRoleName
-    {
-        get => _userRoleName;
-        set
-        {
-            if (_userRoleName == value)
-            {
-                return;
-            }
-
-            _userRoleName = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public string UserPassword
-    {
-        get => _userPassword;
-        set
-        {
-            if (_userPassword == value)
-            {
-                return;
-            }
-
-            _userPassword = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public bool UserIsActive
-    {
-        get => _userIsActive;
-        set
-        {
-            if (_userIsActive == value)
-            {
-                return;
-            }
-
-            _userIsActive = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public bool UserTelegramAllowed
-    {
-        get => _userTelegramAllowed;
-        set
-        {
-            if (_userTelegramAllowed == value)
-            {
-                return;
-            }
-
-            _userTelegramAllowed = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public string UserTelegramUserId
-    {
-        get => _userTelegramUserId;
-        set
-        {
-            if (_userTelegramUserId == value)
-            {
-                return;
-            }
-
-            _userTelegramUserId = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public ProductListItem? SelectedProduct
-    {
-        get => _selectedProduct;
-        set
-        {
-            if (_selectedProduct == value)
-            {
-                return;
-            }
-
-            if (IsProductEditorOpen)
-            {
-                CloseProductEditor();
-            }
-
-            _selectedProduct = value;
-            OnPropertyChanged();
-            CommandManager.InvalidateRequerySuggested();
-        }
-    }
-
-    public string ProductSearchText
-    {
-        get => _productSearchText;
-        set
-        {
-            if (_productSearchText == value)
-            {
-                return;
-            }
-
-            _productSearchText = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasProductFilters));
-            ApplyProductFilters();
-            CommandManager.InvalidateRequerySuggested();
-        }
-    }
-
-    public bool ShowOnlyLowStockProducts
-    {
-        get => _showOnlyLowStockProducts;
-        set
-        {
-            if (_showOnlyLowStockProducts == value)
-            {
-                return;
-            }
-
-            _showOnlyLowStockProducts = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasProductFilters));
-            ApplyProductFilters();
-            CommandManager.InvalidateRequerySuggested();
-        }
-    }
-
-    public bool HasProductFilters =>
-        !string.IsNullOrWhiteSpace(ProductSearchText) || ShowOnlyLowStockProducts;
-
-    public string ProductFilterSummaryText => _allProducts.Count == FilteredProducts.Count
-        ? T.Format("ShownAllProducts", FilteredProducts.Count)
-        : T.Format("ShownProducts", FilteredProducts.Count, _allProducts.Count);
-
-    public bool IsProductEditorOpen
-    {
-        get => _isProductEditorOpen;
-        private set
-        {
-            if (_isProductEditorOpen == value)
-            {
-                return;
-            }
-
-            _isProductEditorOpen = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public string ProductEditorTitle => _isEditingProduct ? T["ProductEditorEdit"] : T["ProductEditorNew"];
-
-    public string? ProductEditorError
-    {
-        get => _productEditorError;
-        private set
-        {
-            if (_productEditorError == value)
-            {
-                return;
-            }
-
-            _productEditorError = value;
-            OnPropertyChanged();
-            OnPropertyChanged(nameof(HasProductEditorError));
-        }
-    }
-
     public bool HasProductEditorError => !string.IsNullOrWhiteSpace(ProductEditorError);
-
-    public string ProductName
-    {
-        get => _productName;
-        set
-        {
-            if (_productName == value)
-            {
-                return;
-            }
-
-            _productName = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public string ProductCategory
-    {
-        get => _productCategory;
-        set
-        {
-            if (_productCategory == value)
-            {
-                return;
-            }
-
-            _productCategory = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public decimal ProductPrice
-    {
-        get => _productPrice;
-        set
-        {
-            if (_productPrice == value)
-            {
-                return;
-            }
-
-            _productPrice = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public int ProductQuantity
-    {
-        get => _productQuantity;
-        set
-        {
-            if (_productQuantity == value)
-            {
-                return;
-            }
-
-            _productQuantity = value;
-            OnPropertyChanged();
-        }
-    }
-
-    public bool ProductIsActive
-    {
-        get => _productIsActive;
-        set
-        {
-            if (_productIsActive == value)
-            {
-                return;
-            }
-
-            _productIsActive = value;
-            OnPropertyChanged();
-        }
-    }
 
     public string? CurrentUserName
     {
@@ -1307,7 +902,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     public bool IsOrderCommentReadOnly => !IsCreatingOrder && !CanUseAtomicOrderEdit;
     public bool IsOrderEditorEnabled => !_isOrderSaving;
     public string OrderEditCapabilities => T[IsMockMode ? "MockData" : IsCreatingOrder ? (_customersAvailable ? "CustomerApiReady" : "CustomerApiLimited") : CanUseAtomicOrderEdit ? "OrderApiReady" : "OrderApiLimited"];
-    public string UsersUnavailableText => _usersLoadError ?? T["UsersApiUnavailable"];
     public bool CanManageOrders => IsAuthenticated && Can("orders.edit", CurrentRoleName is "Admin" or "Manager" or "Director");
     public bool CanCreateOrders => IsAuthenticated && Can("orders.create", CanManageOrders);
 
@@ -1337,13 +931,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
         if (string.IsNullOrWhiteSpace(password))
         {
-            LoginError = "Введіть пароль.";
+            LoginError = T["EnterPassword"];
             return false;
         }
 
         if (_apiClient is not IAuthApiClient authApiClient)
         {
-            LoginError = "API-клієнт не підтримує авторизацію.";
+            LoginError = T["AuthUnsupported"];
             return false;
         }
 
@@ -1370,7 +964,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception exception)
         {
-            LoginError = $"Не вдалося увійти через API. Деталі: {exception.Message}";
+            LoginError = T.Format("SignInFailed", exception.Message);
             return false;
         }
         finally
@@ -1385,19 +979,19 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (string.IsNullOrWhiteSpace(password))
         {
-            LoginError = "Введіть пароль для тестового користувача.";
+            LoginError = T["TestPasswordRequired"];
             return false;
         }
 
         if (password != SelectedLoginUser.Password)
         {
-            LoginError = "Неправильний пароль для вибраного тестового користувача.";
+            LoginError = T["TestPasswordWrong"];
             return false;
         }
 
         if (!SelectedLoginUser.IsActive)
         {
-            LoginError = "Обліковий запис користувача неактивний.";
+            LoginError = T["AccountInactive"];
             return false;
         }
 
@@ -1411,6 +1005,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             SelectedItem = NavigationItems[0];
         }
 
+        StartLiveUpdates();
         _ = LoadClientDataAsync();
 
         return true;
@@ -1419,6 +1014,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     private void SignOut()
     {
         _sessionVersion++;
+        StopLiveUpdates();
         _reportTemplateWindow?.Close();
         ReportPdfMessage = null;
         _currentUserId = 0;
@@ -1428,6 +1024,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         _workflowEditor?.Reset();
         ClearWorkflowActions();
         ResetKanbanMove();
+        ClearCustomReports();
         _roleOptions = ["Admin", "Manager", "Viewer", "Director"];
         OnPropertyChanged(nameof(RoleOptions));
         _serverUsers.Clear();
@@ -1614,7 +1211,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(CanCreateOrders));
         OnPropertyChanged(nameof(CanManageProducts));
         OnPropertyChanged(nameof(CanManageUsers));
-        OnPropertyChanged(nameof(CanLinkTelegram));
         OnPropertyChanged(nameof(CanViewReports));
         OnPropertyChanged(nameof(CanUseReportPdf));
         OnPropertyChanged(nameof(CanEditSelectedOrder));
@@ -1633,6 +1229,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         UpdateOrderStatusFilterOptions();
         RefreshWorkflowActionLabels();
         _workflowEditor?.RefreshLanguage();
+        ResetCustomReport();
+        _ = LoadCustomReportAsync();
 
         OnPropertyChanged(nameof(ApiModeText));
         OnPropertyChanged(nameof(LoadingStatusText));
@@ -1644,6 +1242,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(UserEditorTitle));
         OnPropertyChanged(nameof(SelectedOrderDetails));
         OnPropertyChanged(nameof(Summary));
+        OnPropertyChanged(nameof(DailySales));
+        OnPropertyChanged(nameof(CategoryBars));
         OnPropertyChanged(nameof(TotalAmountReportText));
 
         if (IsAuthenticated)
@@ -1690,7 +1290,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             catch (Exception exception)
             {
                 products = [];
-                productLoadError = $"Замовлення отримано, але не вдалося завантажити товари з API. Деталі: {exception.Message}";
+                productLoadError = T.Format("ProductsLoadFailed", exception.Message);
             }
 
             if (session != _sessionVersion || !IsAuthenticated) return;
@@ -1701,6 +1301,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
             ApplyOrderFilters();
             ApplyKanbanFilters();
+            if (SelectedItem.Key == "Kanban") PreloadKanbanRules();
             if (Can("customers.read", true)) RefreshCustomersFromOrders(_allOrders);
             if (_apiClient is IManagementApiClient management)
             {
@@ -1754,7 +1355,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         catch (Exception exception)
         {
             if (session == _sessionVersion && IsAuthenticated)
-                ApiErrorMessage = $"Не вдалося отримати дані з API. Деталі: {exception.Message}";
+                ApiErrorMessage = T.Format("DataLoadFailed", exception.Message);
         }
         finally
         {
@@ -1792,6 +1393,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         TodayReportTotalOrders = 0;
         TodayReportTotalAmount = 0;
         ManagerReportText = string.Empty;
+        ResetCustomReport();
         NotifyReports();
     }
 
@@ -1814,6 +1416,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             ReplaceCollection(ProductSalesReport, snapshot.ProductSales);
             ReplaceCollection(LowStockReport, snapshot.LowStock);
             ManagerReportText = snapshot.ManagerText;
+            await LoadCustomReportTemplatesAsync(session);
             return true;
         }
         catch (Exception exception)
@@ -1864,7 +1467,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (session != _sessionVersion || version != _detailVersion) return;
             SelectedOrderDetails = null;
             SelectedOrderItem = null;
-            ApiErrorMessage = $"Не вдалося отримати деталі замовлення. Деталі: {exception.Message}";
+            ApiErrorMessage = T.Format("OrderDetailsLoadFailed", exception.Message);
         }
         finally
         {
@@ -1929,10 +1532,10 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception exception)
         {
-            OrderItemEditorError = $"Не вдалося відкрити редактор замовлення. Деталі: {exception.Message}";
+            OrderItemEditorError = T.Format("OrderEditorOpenFailed", exception.Message);
             MessageBox.Show(
                 exception.Message,
-                "Помилка редактора замовлення",
+                T["OrderEditorErrorTitle"],
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
         }
@@ -2086,7 +1689,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
         catch (Exception exception)
         {
-            OrderItemEditorError = $"Не вдалося зберегти замовлення. Деталі: {exception.Message}";
+            OrderItemEditorError = T.Format("OrderSaveFailed", exception.Message);
             return false;
         }
         finally
@@ -2112,13 +1715,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             if (string.IsNullOrWhiteSpace(OrderNumber))
             {
-                OrderItemEditorError = "Вкажіть номер замовлення.";
+                OrderItemEditorError = T["OrderNumberRequired"];
                 return false;
             }
 
             if (SelectedOrderCustomer is null)
             {
-                OrderItemEditorError = "Оберіть клієнта.";
+                OrderItemEditorError = T["CustomerRequired"];
                 return false;
             }
         }
@@ -2130,13 +1733,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
         if (EditableOrderItems.Count == 0)
         {
-            OrderItemEditorError = "Додайте хоча б один товар.";
+            OrderItemEditorError = T["OrderItemsRequired"];
             return false;
         }
 
         if (EditableOrderItems.Any(item => item.Quantity <= 0))
         {
-            OrderItemEditorError = "Кількість товару має бути більшою за 0.";
+            OrderItemEditorError = T["QuantityPositive"];
             return false;
         }
 
@@ -2184,7 +1787,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         ProductListItem? product = Products.FirstOrDefault(item => item.Id == productId);
         if (product is null || !product.IsActive) return T["ProductUnavailable"];
         return requestedQuantity > product.Quantity
-            ? $"Недостатньо товару '{product.Name}'. Доступно: {product.Quantity}."
+            ? T.Format("NotEnoughStock", product.Name, product.Quantity)
             : null;
     }
 
@@ -2210,16 +1813,56 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         return new ReportSummary
         {
             TotalOrders = orderList.Count,
-            NewOrders = orderList.Count(order => (order.StatusCategory ?? OrderStatusNames.Category(order.Status)) == "New"),
-            OrdersInProgress = orderList.Count(order => (order.StatusCategory ?? OrderStatusNames.Category(order.Status)) == "InProgress"),
-            ShippedOrders = orderList.Count(order => (order.StatusCategory ?? OrderStatusNames.Category(order.Status)) == "Shipped"),
-            InvoicedOrders = orderList.Count(order => (order.StatusCategory ?? OrderStatusNames.Category(order.Status)) == "Completed"),
-            CancelledOrders = orderList.Count(order => (order.StatusCategory ?? OrderStatusNames.Category(order.Status)) == "Cancelled"),
+            NewOrders = orderList.Count(order => order.Category == "New"),
+            OrdersInProgress = orderList.Count(order => order.Category == "InProgress"),
+            ShippedOrders = orderList.Count(order => order.Category == "Shipped"),
+            InvoicedOrders = orderList.Count(order => order.Category == "Completed"),
+            CancelledOrders = orderList.Count(order => order.Category == "Cancelled"),
             TotalAmount = orderList.Sum(order => order.Total),
             AverageOrderAmount = orderList.Count == 0 ? 0 : orderList.Average(order => order.Total),
             LowStockProducts = products.Count(IsLowStockProduct),
             HasProductAnalytics = orderList.Count == 0
         };
+    }
+
+    /// <summary>Dashboard chart: sales of the last 14 days.</summary>
+    public List<ChartBar> DailySales => BuildDailySales(_allOrders, KyivTime.Today);
+
+    /// <summary>Dashboard chart: order count per workflow category.</summary>
+    public List<ChartBar> CategoryBars
+    {
+        get
+        {
+            return ChartBar.Scale(
+            [
+                CategoryBar("New", "WorkflowCategoryNew", "#64748B"),
+                CategoryBar("InProgress", "WorkflowCategoryInProgress", "#255C99"),
+                CategoryBar("Shipped", "WorkflowCategoryShipped", "#0E7490"),
+                CategoryBar("Completed", "WorkflowCategoryCompleted", "#15803D"),
+                CategoryBar("Cancelled", "WorkflowCategoryCancelled", "#B91C1C")
+            ]);
+
+            (string, decimal, string, string) CategoryBar(string category, string nameKey, string color)
+            {
+                string name = T[nameKey];
+                int count = _allOrders.Count(order => order.Category == category);
+                return (name, count, $"{name}: {count}", color);
+            }
+        }
+    }
+
+    /// <summary>Sales of the last 14 days (Kyiv dates), cancelled orders left out.</summary>
+    internal static List<ChartBar> BuildDailySales(IEnumerable<OrderListItem> orders, DateTime today)
+    {
+        var byDay = orders.Where(order => order.Category != "Cancelled")
+            .GroupBy(order => KyivTime.From(order.CreatedAt).Date)
+            .ToDictionary(group => group.Key, group => group.Sum(order => order.Total));
+        return ChartBar.Scale(Enumerable.Range(0, 14).Select(offset =>
+        {
+            var day = today.AddDays(offset - 13);
+            decimal total = byDay.GetValueOrDefault(day);
+            return (day.ToString("dd.MM"), total, $"{day:dd.MM.yyyy}: {LocalizationManager.Instance.Format("Money", total)}", "#255C99");
+        }).ToList());
     }
 
     private void EditableOrderItems_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -2280,13 +1923,13 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     {
         if (SelectedOrderItemProduct is null)
         {
-            OrderItemEditorError = "Оберіть товар.";
+            OrderItemEditorError = T["ProductRequired"];
             return false;
         }
 
         if (OrderItemQuantity <= 0)
         {
-            OrderItemEditorError = "Кількість товару має бути більшою за 0.";
+            OrderItemEditorError = T["QuantityPositive"];
             return false;
         }
 
@@ -2336,6 +1979,24 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         return filteredOrders;
     }
 
+    /// <summary>Saves the orders shown in the list (with the current filters) as CSV.</summary>
+    private void ExportOrdersCsv() => CsvFile.Save($"orders-{KyivTime.Today:yyyy-MM-dd}.csv",
+        [T["Number"], T["Date"], T["Customer"], T["Status"], T["Total"], T["Currency"]],
+        Orders.Select(order => new object?[] { order.Number, order.CreatedAtText, order.Customer, order.StatusText, order.Total, order.CurrencyCode }));
+
+    /// <summary>Shows the selected order's customer with all their orders; a double-clicked order opens in the list.</summary>
+    private void OpenCustomerCard()
+    {
+        if (SelectedOrderDetails is not { } order) return;
+        var card = new CustomerCard(order.Customer, order.CustomerContactText,
+            _allOrders.Where(item => item.CustomerId == order.CustomerId));
+        var window = new CustomerCardWindow(card) { Owner = Application.Current.MainWindow };
+        if (window.ShowDialog() != true || window.ChosenOrder is not { } chosen) return;
+
+        if (!Orders.Contains(chosen)) ClearOrderFilters();
+        SelectedOrder = chosen;
+    }
+
     private void ClearOrderFilters()
     {
         OrderSearchText = string.Empty;
@@ -2374,84 +2035,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         }
     }
 
-    private void ApplyProductFilters()
-    {
-        IEnumerable<ProductListItem> filteredProducts = _allProducts;
-
-        if (!string.IsNullOrWhiteSpace(ProductSearchText))
-        {
-            string query = ProductSearchText.Trim();
-            filteredProducts = filteredProducts.Where(product =>
-                product.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || product.Category.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || product.PriceText.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || product.ActiveText.Contains(query, StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (ShowOnlyLowStockProducts)
-        {
-            filteredProducts = filteredProducts.Where(IsLowStockProduct);
-        }
-
-        ReplaceCollection(FilteredProducts, filteredProducts.ToList());
-
-        if (SelectedProduct is not null && FilteredProducts.All(product => product.Id != SelectedProduct.Id))
-        {
-            SelectedProduct = FilteredProducts.FirstOrDefault();
-        }
-
-        OnPropertyChanged(nameof(ProductFilterSummaryText));
-    }
-
-    private void ClearProductFilters()
-    {
-        ProductSearchText = string.Empty;
-        ShowOnlyLowStockProducts = false;
-        ApplyProductFilters();
-    }
-
-    private void OpenProductPriceSearch()
-    {
-        if (SelectedProduct is null)
-        {
-            return;
-        }
-
-        string query = Uri.EscapeDataString($"site:hotline.ua/ua {SelectedProduct.Name} ціна");
-        string url = $"https://www.google.com/search?q={query}";
-
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true
-            });
-        }
-        catch (Exception exception)
-        {
-            ProductEditorError = $"Не вдалося відкрити пошук цін. Деталі: {exception.Message}";
-        }
-    }
-
-    private void OpenLowStockProducts()
-    {
-        NavigationItem? productsItem = NavigationItems.FirstOrDefault(item => item.Key == "Products");
-        if (productsItem is null)
-        {
-            return;
-        }
-
-        ProductSearchText = string.Empty;
-        ShowOnlyLowStockProducts = true;
-        SelectedItem = productsItem;
-    }
-
-    private static bool IsLowStockProduct(ProductListItem product)
-    {
-        return product.IsActive && product.Quantity <= 5;
-    }
-
     private static void ReplaceCollection<T>(ObservableCollection<T> target, IEnumerable<T> source)
     {
         target.Clear();
@@ -2460,144 +2043,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             target.Add(item);
         }
-    }
-
-    private void BeginAddProduct()
-    {
-        _isEditingProduct = false;
-        ProductName = string.Empty;
-        ProductCategory = string.Empty;
-        ProductPrice = 1m;
-        ProductQuantity = 0;
-        ProductIsActive = true;
-        ProductEditorError = null;
-        IsProductEditorOpen = true;
-        OnPropertyChanged(nameof(ProductEditorTitle));
-    }
-
-    private void BeginEditProduct()
-    {
-        if (SelectedProduct is null)
-        {
-            ProductEditorError = "Оберіть товар для редагування.";
-            return;
-        }
-
-        _isEditingProduct = true;
-        ProductName = SelectedProduct.Name;
-        ProductCategory = SelectedProduct.Category;
-        ProductPrice = SelectedProduct.Price;
-        ProductQuantity = SelectedProduct.Quantity;
-        ProductIsActive = SelectedProduct.IsActive;
-        ProductEditorError = null;
-        IsProductEditorOpen = true;
-        OnPropertyChanged(nameof(ProductEditorTitle));
-    }
-
-    private bool _isProductSaving;
-    private async Task SaveProductAsync()
-    {
-        if (!CanManageProducts || _isProductSaving || !ValidateProductForm())
-        {
-            return;
-        }
-
-        int session = _sessionVersion;
-        _isProductSaving = true;
-        ProductSaveRequest request = new()
-        {
-            Name = ProductName.Trim(),
-            CategoryName = ProductCategory.Trim(),
-            Price = ProductPrice,
-            Quantity = ProductQuantity,
-            IsActive = ProductIsActive
-        };
-
-        try
-        {
-            ProductListItem savedProduct = _isEditingProduct && SelectedProduct is not null
-                ? await _apiClient.UpdateProductAsync(SelectedProduct.Id, request)
-                : await _apiClient.CreateProductAsync(request);
-
-            if (session != _sessionVersion || !IsAuthenticated) return;
-            InvalidateReports();
-            ProductListItem? existingProduct = Products.FirstOrDefault(product => product.Id == savedProduct.Id);
-            if (existingProduct is not null)
-            {
-                existingProduct.Name = savedProduct.Name;
-                existingProduct.Category = savedProduct.Category;
-                existingProduct.Price = savedProduct.Price;
-                existingProduct.CurrencyCode = savedProduct.CurrencyCode;
-                existingProduct.Quantity = savedProduct.Quantity;
-                existingProduct.IsActive = savedProduct.IsActive;
-            }
-            else
-            {
-                Products.Add(savedProduct);
-            }
-
-            ProductListItem? existingCatalogProduct = _allProducts.FirstOrDefault(product => product.Id == savedProduct.Id);
-            if (existingCatalogProduct is not null)
-            {
-                existingCatalogProduct.Name = savedProduct.Name;
-                existingCatalogProduct.Category = savedProduct.Category;
-                existingCatalogProduct.Price = savedProduct.Price;
-                existingCatalogProduct.CurrencyCode = savedProduct.CurrencyCode;
-                existingCatalogProduct.Quantity = savedProduct.Quantity;
-                existingCatalogProduct.IsActive = savedProduct.IsActive;
-            }
-            else
-            {
-                _allProducts.Add(savedProduct);
-            }
-
-            SelectedProduct = Products.FirstOrDefault(product => product.Id == savedProduct.Id) ?? savedProduct;
-            ApplyProductFilters();
-            Summary = BuildReportSummary(_allOrders, _allProducts);
-            CloseProductEditor();
-            if (CanViewReports) await LoadDashboardSummaryAsync(session);
-        }
-        catch (Exception exception)
-        {
-            ProductEditorError = $"Не вдалося зберегти товар. Деталі: {exception.Message}";
-        }
-        finally { _isProductSaving = false; }
-    }
-
-    private bool ValidateProductForm()
-    {
-        if (string.IsNullOrWhiteSpace(ProductName))
-        {
-            ProductEditorError = "Вкажіть назву товару.";
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(ProductCategory))
-        {
-            ProductEditorError = "Вкажіть категорію товару.";
-            return false;
-        }
-
-        if (ProductPrice <= 0)
-        {
-            ProductEditorError = "Ціна товару має бути більшою за 0.";
-            return false;
-        }
-
-        if (ProductQuantity < 0)
-        {
-            ProductEditorError = "Кількість не може бути меншою за 0.";
-            return false;
-        }
-
-        ProductEditorError = null;
-        return true;
-    }
-
-    private void CloseProductEditor()
-    {
-        ProductEditorError = null;
-        IsProductEditorOpen = false;
     }
 
     private void NotifyManagement()
@@ -2610,78 +2055,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsUserEditorEnabled));
         OnPropertyChanged(nameof(OrderEditCapabilities));
         CommandManager.InvalidateRequerySuggested();
-    }
-
-    private async Task LoadUsersAsync(IManagementApiClient api, int session)
-    {
-        try
-        {
-            var users = await api.GetUsersAsync();
-            if (session != _sessionVersion) return;
-            int? selectedId = SelectedUser?.Id;
-            ReplaceCollection(_serverUsers, users.Select(u => new TestUser(u.Login, u.FullName, u.Role, "")
-            { Id = u.Id, IsActive = u.IsActive, TelegramAllowed = u.TelegramAllowed, TelegramUserId = u.TelegramUserId }));
-            SelectedUser = _serverUsers.FirstOrDefault(u => u.Id == selectedId) ?? _serverUsers.FirstOrDefault();
-            _usersAvailable = true;
-            _usersLoadError = null;
-        }
-        catch (Exception ex)
-        {
-            if (session != _sessionVersion) return;
-            _serverUsers.Clear();
-            SelectedUser = null;
-            _usersAvailable = false;
-            _usersLoadError = T["UsersApiUnavailable"] + " " + ex.Message;
-        }
-        NotifyManagement();
-    }
-
-    private async Task SaveUserAsync()
-    {
-        if (!CanManageUsers || _isUserSaving) return;
-        if (IsMockMode) { SaveUserLocally(); return; }
-        if (!ValidateUserForm(out long? telegramId) || _apiClient is not IManagementApiClient api) return;
-        int session = _sessionVersion;
-        _isUserSaving = true;
-        NotifyManagement();
-        try
-        {
-            UserAccount user = _isEditingUser && SelectedUser is not null
-                ? await api.UpdateUserAsync(SelectedUser.Id, new(UserLogin.Trim(), UserFullName.Trim(), UserRoleName, UserIsActive, UserTelegramAllowed, telegramId))
-                : await api.CreateUserAsync(new(UserLogin.Trim(), UserFullName.Trim(), UserRoleName, UserIsActive, UserTelegramAllowed, telegramId, UserPassword));
-            if (session != _sessionVersion) return;
-            CloseUserEditor();
-            if (user.Id == _currentUserId)
-            {
-                SignOut();
-                LoginError = T["AccountChangedSignIn"];
-                return;
-            }
-            await LoadUsersAsync(api, session);
-            SelectedUser = Users.FirstOrDefault(u => u.Id == user.Id);
-        }
-        catch (Exception ex) { if (session == _sessionVersion) UserEditorError = ex.Message; }
-        finally { _isUserSaving = false; NotifyManagement(); }
-    }
-
-    private async Task ChangeUserPasswordAsync()
-    {
-        if (!CanManageUsers || !_isEditingUser || SelectedUser is null || string.IsNullOrWhiteSpace(UserPassword)) return;
-        if (IsMockMode) { SelectedUser.Password = UserPassword; UserPassword = ""; return; }
-        if (_apiClient is not IManagementApiClient api) return;
-        int session = _sessionVersion;
-        int id = SelectedUser.Id;
-        _isUserSaving = true;
-        NotifyManagement();
-        try
-        {
-            await api.ChangeUserPasswordAsync(id, UserPassword);
-            if (session != _sessionVersion) return;
-            UserPassword = "";
-            if (id == _currentUserId) { SignOut(); LoginError = T["AccountChangedSignIn"]; }
-        }
-        catch (Exception ex) { if (session == _sessionVersion) UserEditorError = ex.Message; }
-        finally { _isUserSaving = false; NotifyManagement(); }
     }
 
     public void OpenCustomerEditor(bool edit)
@@ -2703,152 +2076,6 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             Owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
         };
         window.ShowDialog();
-    }
-
-    private void BeginAddUser()
-    {
-        _isEditingUser = false;
-        UserLogin = string.Empty;
-        UserFullName = string.Empty;
-        UserRoleName = "Viewer";
-        UserPassword = string.Empty;
-        UserIsActive = true;
-        UserTelegramAllowed = false;
-        UserTelegramUserId = string.Empty;
-        UserEditorError = null;
-        IsUserEditorOpen = true;
-        OnPropertyChanged(nameof(IsEditingUser));
-        OnPropertyChanged(nameof(UserEditorTitle));
-    }
-
-    private void BeginEditUser()
-    {
-        if (SelectedUser is null)
-        {
-            UserEditorError = "Оберіть користувача для редагування.";
-            return;
-        }
-
-        _isEditingUser = true;
-        UserLogin = SelectedUser.Login;
-        UserFullName = SelectedUser.FullName;
-        UserRoleName = SelectedUser.RoleName;
-        UserPassword = IsMockMode ? SelectedUser.Password : string.Empty;
-        UserIsActive = SelectedUser.IsActive;
-        UserTelegramAllowed = SelectedUser.TelegramAllowed;
-        UserTelegramUserId = SelectedUser.TelegramUserId?.ToString() ?? string.Empty;
-        UserEditorError = null;
-        IsUserEditorOpen = true;
-        OnPropertyChanged(nameof(IsEditingUser));
-        OnPropertyChanged(nameof(UserEditorTitle));
-    }
-
-    private void SaveUserLocally()
-    {
-        if (!CanManageUsers) return;
-        if (!ValidateUserForm(out long? telegramUserId))
-        {
-            return;
-        }
-
-        if (_isEditingUser && SelectedUser is not null)
-        {
-            SelectedUser.Login = UserLogin.Trim();
-            SelectedUser.FullName = UserFullName.Trim();
-            SelectedUser.RoleName = UserRoleName;
-            SelectedUser.Password = UserPassword;
-            SelectedUser.IsActive = UserIsActive;
-            SelectedUser.TelegramAllowed = UserTelegramAllowed;
-            SelectedUser.TelegramUserId = telegramUserId;
-
-            if (SelectedUser == SelectedLoginUser)
-            {
-                CurrentUserName = SelectedUser.FullName;
-                CurrentRoleName = SelectedUser.RoleName;
-            }
-        }
-        else
-        {
-            TestUser user = new(UserLogin.Trim(), UserFullName.Trim(), UserRoleName, UserPassword)
-            {
-                IsActive = UserIsActive,
-                TelegramAllowed = UserTelegramAllowed,
-                TelegramUserId = telegramUserId
-            };
-
-            TestUsers.Add(user);
-            SelectedUser = user;
-        }
-
-        CloseUserEditor();
-    }
-
-    private bool ValidateUserForm(out long? telegramUserId)
-    {
-        telegramUserId = null;
-
-        if (string.IsNullOrWhiteSpace(UserLogin))
-        {
-            UserEditorError = "Вкажіть логін користувача.";
-            return false;
-        }
-
-        if (Users.Any(user => (!_isEditingUser || user != SelectedUser) && string.Equals(user.Login, UserLogin.Trim(), StringComparison.OrdinalIgnoreCase)))
-        {
-            UserEditorError = "Користувач із таким логіном уже існує.";
-            return false;
-        }
-
-        if (string.IsNullOrWhiteSpace(UserFullName))
-        {
-            UserEditorError = "Вкажіть ПІБ користувача.";
-            return false;
-        }
-
-        if (!RoleOptions.Contains(UserRoleName))
-        {
-            UserEditorError = "Оберіть коректну роль користувача.";
-            return false;
-        }
-
-        if ((!_isEditingUser || IsMockMode) && string.IsNullOrWhiteSpace(UserPassword))
-        {
-            UserEditorError = "Вкажіть пароль користувача.";
-            return false;
-        }
-
-        if (UserTelegramAllowed && string.IsNullOrWhiteSpace(UserTelegramUserId))
-        {
-            UserEditorError = "Telegram User ID обов'язковий, якщо Telegram-доступ увімкнений.";
-            return false;
-        }
-
-        if (!string.IsNullOrWhiteSpace(UserTelegramUserId))
-        {
-            if (!long.TryParse(UserTelegramUserId.Trim(), out long parsedTelegramUserId) || parsedTelegramUserId <= 0)
-            {
-                UserEditorError = "Telegram User ID має бути додатним числом.";
-                return false;
-            }
-
-            if (Users.Any(user => (!_isEditingUser || user != SelectedUser) && user.TelegramUserId == parsedTelegramUserId))
-            {
-                UserEditorError = "Користувач із таким Telegram User ID уже існує.";
-                return false;
-            }
-
-            telegramUserId = parsedTelegramUserId;
-        }
-
-        UserEditorError = null;
-        return true;
-    }
-
-    private void CloseUserEditor()
-    {
-        UserEditorError = null;
-        IsUserEditorOpen = false;
-        UserPassword = string.Empty;
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)

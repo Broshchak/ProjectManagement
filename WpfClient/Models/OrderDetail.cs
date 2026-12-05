@@ -43,7 +43,7 @@ public sealed class OrderDetail
 
     public List<OrderStatusHistoryItem> StatusHistory { get; set; } = [];
 
-    public string CreatedAtText => CreatedAt.ToString("dd.MM.yyyy");
+    public string CreatedAtText => KyivTime.From(CreatedAt).ToString("dd.MM.yyyy");
 
     public string TotalText => $"{Total:N2} {CurrencyCode}";
 }
@@ -110,6 +110,39 @@ public sealed class OrderStatusHistoryItem
     public DateTime ChangedAt { get; set; }
 
     public string? Comment { get; set; }
+    public bool HasComment => !string.IsNullOrWhiteSpace(Comment);
 
-    public string ChangedAtText => ChangedAt.ToString("dd.MM.yyyy HH:mm");
+    public string ChangedAtText => KyivTime.From(ChangedAt).ToString("dd.MM.yyyy HH:mm");
+
+    /// <summary>How long the order stayed in <see cref="NewStatus"/>; for the current state, how long it has been there.</summary>
+    public TimeSpan? TimeInStatus { get; set; }
+    public bool IsCurrent { get; set; }
+
+    public string TimeInStatusText => TimeInStatus is { } span
+        ? LocalizationManager.Instance.Format(IsCurrent ? "TimelineInStatusNow" : "TimelineInStatus", FormatDuration(span))
+        : "";
+
+    /// <summary>Sorts the history oldest first and fills in the time spent in each state.</summary>
+    public static List<OrderStatusHistoryItem> Timeline(IEnumerable<OrderStatusHistoryItem> history, bool isFinal, DateTime utcNow)
+    {
+        var items = history.OrderBy(item => item.ChangedAt.ToUniversalTime()).ToList();
+        for (int index = 0; index < items.Count; index++)
+        {
+            bool last = index == items.Count - 1;
+            items[index].IsCurrent = last;
+            // A finished order no longer waits anywhere, so its final state gets no duration.
+            if (last && isFinal) continue;
+            var end = last ? utcNow : items[index + 1].ChangedAt.ToUniversalTime();
+            items[index].TimeInStatus = end - items[index].ChangedAt.ToUniversalTime();
+        }
+        return items;
+    }
+
+    private static string FormatDuration(TimeSpan span)
+    {
+        var text = LocalizationManager.Instance;
+        if (span.TotalDays >= 1) return text.Format("DurationDays", (int)span.TotalDays, span.Hours);
+        if (span.TotalHours >= 1) return text.Format("DurationHours", (int)span.TotalHours, span.Minutes);
+        return text.Format("DurationMinutes", Math.Max(0, (int)span.TotalMinutes));
+    }
 }
