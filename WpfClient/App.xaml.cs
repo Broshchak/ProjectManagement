@@ -40,11 +40,20 @@ public partial class App : Application
 
     private static void ShowAndLogException(Exception exception)
     {
-        string message = exception.ToString();
-        File.AppendAllText("wpf-client-errors.log", $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\r\n{message}\r\n\r\n");
+        try
+        {
+            // The app folder may be read-only (e.g. Program Files), so log under the user's local AppData.
+            string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ProjectManagement");
+            Directory.CreateDirectory(folder);
+            File.AppendAllText(Path.Combine(folder, "wpf-client-errors.log"),
+                $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}\r\n{exception}\r\n\r\n");
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+
         MessageBox.Show(
             exception.Message,
-            "Помилка програми",
+            WpfClient.Models.LocalizationManager.Instance["AppErrorTitle"],
             MessageBoxButton.OK,
             MessageBoxImage.Error);
     }

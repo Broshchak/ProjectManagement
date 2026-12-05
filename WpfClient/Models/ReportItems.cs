@@ -2,7 +2,6 @@ namespace WpfClient.Models;
 
 public sealed class TodayOrderReportItem
 {
-    private static readonly TimeZoneInfo Kyiv = TimeZoneInfo.FindSystemTimeZoneById("Europe/Kyiv");
     public int Id { get; set; }
 
     public string OrderNumber { get; set; } = string.Empty;
@@ -19,10 +18,9 @@ public sealed class TodayOrderReportItem
 
     public string StatusText => OrderStatusNames.ToText(StatusCode, StatusName);
 
-    public string TotalAmountText => $"{TotalAmount:N2} грн";
+    public string TotalAmountText => LocalizationManager.Instance.Format("Money", TotalAmount);
 
-    public string CreatedAtText => (CreatedAt.Kind == DateTimeKind.Unspecified ? CreatedAt : TimeZoneInfo.ConvertTime(CreatedAt, Kyiv))
-        .ToString("dd.MM.yyyy HH:mm");
+    public string CreatedAtText => KyivTime.From(CreatedAt).ToString("dd.MM.yyyy HH:mm");
 }
 
 public sealed class ProductSalesReportItem
@@ -37,7 +35,7 @@ public sealed class ProductSalesReportItem
 
     public decimal TotalAmount { get; set; }
 
-    public string TotalAmountText => $"{TotalAmount:N2} грн";
+    public string TotalAmountText => LocalizationManager.Instance.Format("Money", TotalAmount);
 }
 
 public sealed class LowStockProductReportItem
@@ -52,5 +50,5 @@ public sealed class LowStockProductReportItem
 
     public decimal Price { get; set; }
 
-    public string PriceText => $"{Price:N2} грн";
+    public string PriceText => LocalizationManager.Instance.Format("Money", Price);
 }

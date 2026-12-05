@@ -5,12 +5,14 @@ using Scalar.AspNetCore;
 using WebApi;
 using WebApi.Bot;
 using WebApi.Infrastructure;
+using WebApi.Realtime;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 1_000_000);
 
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
 builder.Services.AddOpenApi(options =>
 {
     var bearer = new BearerSecurityTransformer();
@@ -45,5 +47,6 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
+app.MapHub<OrdersHub>(OrdersHub.Path);
 
 app.Run();

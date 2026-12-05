@@ -35,29 +35,6 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
-        <Style TargetType="TabItem">
-            <Setter Property="Foreground" Value="#46576B"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="TabHeader" Background="#E8EEF5" BorderBrush="#D9E1EA" BorderThickness="1"
-                                CornerRadius="7,7,0,0" Margin="0,0,5,0" Padding="15,8">
-                            <ContentPresenter ContentSource="Header" RecognizesAccessKey="True"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="TabHeader" Property="Background" Value="#F5F8FC"/>
-                                <Setter Property="Foreground" Value="#255C99"/>
-                            </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="TabHeader" Property="BorderBrush" Value="#7AA2F7"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <Style x:Key="ListItem" TargetType="ListBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Padding" Value="9,6"/>

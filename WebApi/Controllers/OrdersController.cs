@@ -5,12 +5,14 @@ using Application.Security;
 using Application.Services;
 using Microsoft.AspNetCore.Mvc;
 using Orders.Workflow;
+using WebApi.Realtime;
 using WebApi.Security;
 
 namespace WebApi.Controllers;
 
 [Route("api/orders")]
 [ApiController]
+[NotifyOrdersChanged]
 public sealed class OrdersController(IOrderService orders, IOrderEditingService editing, OrderWorkflowService workflow,
     IPermissionProvider permissions, OrderPrintService printing) : ControllerBase
 {

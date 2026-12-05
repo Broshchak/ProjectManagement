@@ -2,7 +2,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Documents;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using WpfClient.Models;
 using WpfClient.ViewModels;
 
@@ -13,6 +15,7 @@ public partial class KanbanView : UserControl
     private const string DragFormat = "Orders.KanbanMove";
     private FrameworkElement? _pressedCard;
     private Point _pressPosition;
+    private Point _grabOffset;
     private int _gesture;
     private KanbanMove? _drag;
     private KanbanColumn? _droppedColumn;
@@ -40,6 +43,7 @@ public partial class KanbanView : UserControl
             return;
         _pressedCard = card;
         _pressPosition = e.GetPosition(this);
+        _grabOffset = e.GetPosition(card);
     }
 
     private async void BoardMouseMoved(object sender, MouseEventArgs e)
@@ -66,9 +70,19 @@ public partial class KanbanView : UserControl
             var highlighted = vm.KanbanColumns.Where(column => vm.CanDropKanbanMove(move, column.Status)).ToArray();
             foreach (var column in highlighted) column.IsDropTarget = true;
             DragDropEffects result;
+            var layer = AdornerLayer.GetAdornerLayer(this);
+            var ghost = new CardGhost(this, card, _grabOffset);
+            layer?.Add(ghost);
+            card.GiveFeedback += ghost.Follow;
+            card.Opacity = 0.4;
+            vm.IsDraggingCard = true;
             try { result = DragDrop.DoDragDrop(card, new DataObject(DragFormat, "1"), DragDropEffects.Move); }
             finally
             {
+                vm.IsDraggingCard = false;
+                card.Opacity = 1;
+                card.GiveFeedback -= ghost.Follow;
+                layer?.Remove(ghost);
                 foreach (var column in highlighted) column.IsDropTarget = false;
                 _drag = null;
             }
@@ -132,5 +146,46 @@ public partial class KanbanView : UserControl
             element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
         }
         return false;
+    }
+
+    // A see-through copy of the dragged card that follows the mouse. The mouse API is silent during DoDragDrop,
+    // so the position comes from the Win32 cursor on every GiveFeedback.
+    private sealed class CardGhost : Adorner
+    {
+        private readonly Brush _snapshot;
+        private readonly Size _size;
+        private readonly Point _grabOffset;
+        private Point _cursor;
+
+        public CardGhost(UIElement board, FrameworkElement card, Point grabOffset) : base(board)
+        {
+            IsHitTestVisible = false;
+            _size = new Size(card.ActualWidth, card.ActualHeight);
+            _grabOffset = grabOffset;
+            _cursor = card.TranslatePoint(grabOffset, board);
+            var dpi = VisualTreeHelper.GetDpi(card);
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(_size.Width * dpi.DpiScaleX),
+                (int)Math.Ceiling(_size.Height * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+            var copy = new DrawingVisual();
+            using (var context = copy.RenderOpen()) context.DrawRectangle(new VisualBrush(card), null, new Rect(_size));
+            bitmap.Render(copy);
+            _snapshot = new ImageBrush(bitmap) { Opacity = 0.85 };
+            _snapshot.Freeze();
+        }
+
+        public void Follow(object sender, GiveFeedbackEventArgs e)
+        {
+            if (!GetCursorPos(out var screen)) return;
+            _cursor = AdornedElement.PointFromScreen(new Point(screen.X, screen.Y));
+            InvalidateVisual();
+        }
+
+        protected override void OnRender(DrawingContext drawing) =>
+            drawing.DrawRectangle(_snapshot, null, new Rect(new Point(_cursor.X - _grabOffset.X, _cursor.Y - _grabOffset.Y), _size));
+
+        private record struct CursorPoint(int X, int Y);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool GetCursorPos(out CursorPoint point);
     }
 }
