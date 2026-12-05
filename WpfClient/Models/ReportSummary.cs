@@ -27,9 +27,9 @@ public sealed class ReportSummary
 
     public int TopProductQuantity { get; set; }
 
-    public string TotalAmountText => $"{TotalAmount:N2} грн";
+    public string TotalAmountText => LocalizationManager.Instance.Format("Money", TotalAmount);
 
-    public string AverageOrderAmountText => $"{AverageOrderAmount:N2} грн";
+    public string AverageOrderAmountText => LocalizationManager.Instance.Format("Money", AverageOrderAmount);
 
     public string LowStockProductsText => LowStockProducts == 0
         ? string.Empty

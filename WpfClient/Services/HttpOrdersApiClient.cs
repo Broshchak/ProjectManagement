@@ -9,7 +9,7 @@ using WpfClient.Models;
 
 namespace WpfClient.Services;
 
-public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrdersApiClient, IAuthApiClient, IManagementApiClient, IOrderEditingApiClient, ITelegramLinkApiClient, IRoleAccessApiClient, IWorkflowApiClient
+public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrdersApiClient, IAuthApiClient, IManagementApiClient, IOrderEditingApiClient, IRoleAccessApiClient, IWorkflowApiClient
 {
     private readonly object _sessionLock = new();
     private readonly SemaphoreSlim _refreshGate = new(1);
@@ -30,7 +30,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
             SetTokens(session, tokens);
 
             var user = await GetJsonAsync<CurrentUserResponse>("api/auth/me", linked.Token)
-                ?? throw new InvalidOperationException("API не повернув поточного користувача.");
+                ?? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"]);
             linked.Token.ThrowIfCancellationRequested();
             return new AuthenticatedUser
             {
@@ -48,18 +48,6 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
             throw;
         }
     }
-
-    public async Task<Uri> CreateTelegramLinkAsync(CancellationToken ct = default)
-    {
-        using var response = await SendAsync(HttpMethod.Post, "api/telegram/link", null, ct);
-        var link = await response.Content.ReadFromJsonAsync<TelegramLinkResponse>(ct);
-        if (!Uri.TryCreate(link?.Url, UriKind.Absolute, out var url) ||
-            url.Scheme != Uri.UriSchemeHttps || url.Host != "t.me" || !url.IsDefaultPort || url.UserInfo.Length != 0)
-            throw new InvalidOperationException(LocalizationManager.Instance["TelegramLinkInvalid"]);
-        return url;
-    }
-
-    private sealed record TelegramLinkResponse(string Url);
 
     public async Task<AccessSnapshot> GetMyAccessAsync(CancellationToken ct = default) =>
         await GetJsonAsync<AccessSnapshot>("api/auth/me/permissions", ct)
@@ -100,6 +88,21 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
     }
 
     public void SignOut() => ResetSession();
+
+    /// <summary>Address of the server's live-updates hub.</summary>
+    public Uri? LiveUpdatesUri => httpClient.BaseAddress is { } baseAddress ? new Uri(baseAddress, "hubs/orders") : null;
+
+    /// <summary>The access token for the live-updates connection, refreshed first when it is about to expire.</summary>
+    public async Task<string?> GetAccessTokenAsync()
+    {
+        CancellationToken session;
+        lock (_sessionLock) session = _session.Token;
+        var tokens = GetTokens(session);
+        if (tokens is null) return httpClient.DefaultRequestHeaders.Authorization?.Parameter;
+        if (!string.IsNullOrEmpty(tokens.RefreshToken) && tokens.AccessTokenExpiresAt <= DateTimeOffset.UtcNow.AddSeconds(30))
+            tokens = await RefreshAsync(session, tokens, session);
+        return tokens.AccessToken;
+    }
 
     private CancellationToken ResetSession(CancellationToken? expected = null, bool expired = false)
     {
@@ -143,7 +146,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
         var tokens = await response.Content.ReadFromJsonAsync<LoginResponse>(ct);
         return tokens is not null && !string.IsNullOrWhiteSpace(tokens.AccessToken)
             ? tokens
-            : throw new InvalidOperationException("API не повернув токен авторизації.");
+            : throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"]);
     }
 
     public async Task<IReadOnlyList<OrderListItem>> GetOrdersAsync(CancellationToken cancellationToken = default)
@@ -173,7 +176,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
 
         OrderDetailResponse? order = await response.Content.ReadFromJsonAsync<OrderDetailResponse>(cancellationToken);
         return order is null
-            ? throw new InvalidOperationException("API не повернув створене замовлення.")
+            ? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"])
             : MapOrderDetail(order);
     }
 
@@ -244,7 +247,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
 
         OrderDetailResponse? order = await response.Content.ReadFromJsonAsync<OrderDetailResponse>(cancellationToken);
         return order is null
-            ? throw new InvalidOperationException("API не повернув оновлене замовлення.")
+            ? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"])
             : MapOrderDetail(order);
     }
 
@@ -261,7 +264,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
 
         ProductResponse? product = await response.Content.ReadFromJsonAsync<ProductResponse>(cancellationToken);
         return product is null
-            ? throw new InvalidOperationException("API не повернув створений товар.")
+            ? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"])
             : MapProduct(product);
     }
 
@@ -271,7 +274,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
 
         ProductResponse? product = await response.Content.ReadFromJsonAsync<ProductResponse>(cancellationToken);
         return product is null
-            ? throw new InvalidOperationException("API не повернув оновлений товар.")
+            ? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"])
             : MapProduct(product);
     }
 
@@ -281,7 +284,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
 
         ProductStockResponse? stock = await response.Content.ReadFromJsonAsync<ProductStockResponse>(cancellationToken);
         return stock is null
-            ? throw new InvalidOperationException("API не повернув залишок товару.")
+            ? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"])
             : new ProductStock { ProductId = stock.ProductId, Quantity = stock.Quantity };
     }
 
@@ -294,7 +297,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
 
         ProductStockResponse? stock = await response.Content.ReadFromJsonAsync<ProductStockResponse>(cancellationToken);
         return stock is null
-            ? throw new InvalidOperationException("API не повернув оновлений залишок товару.")
+            ? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"])
             : new ProductStock { ProductId = stock.ProductId, Quantity = stock.Quantity };
     }
 
@@ -304,7 +307,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
             $"api/reports/orders{BuildDateRangeQuery(from, to)}",
             cancellationToken);
         return report is null
-            ? throw new InvalidOperationException("API не повернув звіт по замовленнях.")
+            ? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"])
             : new ReportSummary
             {
                 TotalOrders = report.TotalOrders,
@@ -329,7 +332,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
 
         if (report is null)
         {
-            throw new InvalidOperationException("API не повернув звіт за дату.");
+            throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"]);
         }
 
         return (report.Date, report.TotalOrders, report.TotalAmount, report.Orders.Select(MapTodayOrder).ToList());
@@ -446,7 +449,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
                 CurrencyCode = item.CurrencyCode,
                 LineTotal = item.LineTotal
             }).ToList(),
-            StatusHistory = order.StatusHistory.Select(history => new OrderStatusHistoryItem
+            StatusHistory = OrderStatusHistoryItem.Timeline(order.StatusHistory.Select(history => new OrderStatusHistoryItem
             {
                 PreviousStatus = history.PreviousStatusCode ?? "-",
                 PreviousStatusName = history.PreviousStatusName,
@@ -455,7 +458,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
                 ChangedBy = history.ChangedByUserFullName,
                 ChangedAt = history.ChangedAt,
                 Comment = history.Comment
-            }).ToList()
+            }), order.IsStatusFinal, DateTime.UtcNow)
         };
     }
 
@@ -517,7 +520,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
         }
 
         string message = messages.Count == 0
-            ? $"API повернув помилку {(int)response.StatusCode} ({response.ReasonPhrase})."
+            ? LocalizationManager.Instance.Format("ApiStatusError", (int)response.StatusCode, response.ReasonPhrase ?? "")
             : string.Join(" ", messages.Distinct());
 
         throw new ApiException(message, response.StatusCode);
@@ -613,7 +616,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
                 var refreshed = await ReadTokensAsync(response, session);
                 if (string.IsNullOrWhiteSpace(refreshed.RefreshToken) ||
                     refreshed.AccessTokenExpiresAt is null || refreshed.RefreshTokenExpiresAt is null)
-                    throw new InvalidOperationException("API повернув неповну пару токенів.");
+                    throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"]);
                 SetTokens(session, refreshed);
                 return refreshed;
             }

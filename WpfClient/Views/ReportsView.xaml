@@ -81,6 +81,9 @@
                             Command="{Binding ExportReportsToPdfCommand}"
                             Style="{StaticResource ActionButtonStyle}"
                             Visibility="{Binding CanUseReportPdf, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,8,0"/>
+                    <Button Content="{Binding T[ExportCsv]}" Command="{Binding ExportReportCsvCommand}"
+                            Style="{StaticResource ActionButtonStyle}"
+                            Visibility="{Binding CanViewReports, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,8,0"/>
                     <Button Content="{Binding T[PrintPdf]}" Command="{Binding PrintReportCommand}"
                             Style="{StaticResource ActionButtonStyle}"
                             Visibility="{Binding CanViewReports, Converter={StaticResource BooleanToVisibilityConverter}}" Margin="0,0,8,0"/>
@@ -235,6 +238,31 @@
                         <DataGridTextColumn Header="{Binding Path=[Price], Source={x:Static models:LocalizationManager.Instance}}" Binding="{Binding PriceText}" Width="150" />
                     </DataGrid.Columns>
                 </DataGrid>
+            </TabItem>
+            <TabItem Header="{Binding Path=T[CustomReportsTab]}">
+                <DockPanel Margin="0,14,0,0">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10"
+                                Visibility="{Binding HasCustomReportTemplates, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <TextBlock Text="{Binding Path=T[CustomReportTemplate]}" VerticalAlignment="Center" Foreground="#687789" Margin="0,0,8,0" />
+                        <ComboBox ItemsSource="{Binding CustomReportTemplates}" SelectedItem="{Binding SelectedCustomTemplate}"
+                                  DisplayMemberPath="Name" MinWidth="280" MinHeight="34" VerticalContentAlignment="Center" />
+                    </StackPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding Path=T[CustomReportsEmpty]}" Foreground="#687789" TextWrapping="Wrap"
+                               Visibility="{Binding HasCustomReportTemplates, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+                    <TextBlock DockPanel.Dock="Top" Text="{Binding CustomReportMessage}" Foreground="#526377" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <ItemsControl ItemsSource="{Binding CustomReportPages}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="White" BorderBrush="#D9E1EA" BorderThickness="1" CornerRadius="4"
+                                            Margin="0,0,0,12" MaxWidth="900" HorizontalAlignment="Center">
+                                        <Image Source="{Binding}" Stretch="Uniform" />
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </DockPanel>
             </TabItem>
         </TabControl>
     </Grid>

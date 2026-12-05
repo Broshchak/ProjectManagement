@@ -85,9 +85,6 @@
                             BorderBrush="#3B4754"
                             Cursor="Hand" />
                         <Button Style="{StaticResource NavigationButtonStyle}" Margin="0,8,0,0"
-                            Command="{Binding LinkTelegramCommand}" Content="{Binding Path=T[LinkTelegram]}"
-                            Visibility="{Binding CanLinkTelegram, Converter={StaticResource BooleanToVisibilityConverter}}" />
-                        <Button Style="{StaticResource NavigationButtonStyle}" Margin="0,8,0,0"
                             Command="{Binding RefreshDataCommand}" Content="{Binding Path=T[Refresh]}" />
                     </StackPanel>
 
@@ -191,7 +188,25 @@
                 </Border>
 
                 <Border Grid.Row="1" Padding="28">
-                    <ContentControl Content="{Binding CurrentView}" />
+                    <ContentControl Content="{Binding CurrentView, NotifyOnTargetUpdated=True}">
+                        <ContentControl.RenderTransform>
+                            <TranslateTransform />
+                        </ContentControl.RenderTransform>
+                        <ContentControl.Triggers>
+                            <EventTrigger RoutedEvent="Binding.TargetUpdated">
+                                <BeginStoryboard>
+                                    <Storyboard>
+                                        <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.22" />
+                                        <DoubleAnimation Storyboard.TargetProperty="RenderTransform.(TranslateTransform.Y)" From="8" To="0" Duration="0:0:0.22">
+                                            <DoubleAnimation.EasingFunction>
+                                                <CubicEase EasingMode="EaseOut" />
+                                            </DoubleAnimation.EasingFunction>
+                                        </DoubleAnimation>
+                                    </Storyboard>
+                                </BeginStoryboard>
+                            </EventTrigger>
+                        </ContentControl.Triggers>
+                    </ContentControl>
                 </Border>
             </Grid>
         </Grid>
