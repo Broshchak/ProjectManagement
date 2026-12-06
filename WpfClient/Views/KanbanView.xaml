@@ -55,6 +55,21 @@
             <Grid Height="43" Margin="0,6,0,0">
                 <Border Background="#EEF4FC" BorderBrush="#CFDEEF" BorderThickness="1" CornerRadius="6" Padding="10,7"
                         VerticalAlignment="Top" Visibility="{Binding HasKanbanMoveMessage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Style.Triggers>
+                                <Trigger Property="IsVisible" Value="True">
+                                    <Trigger.EnterActions>
+                                        <BeginStoryboard>
+                                            <Storyboard>
+                                                <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.2" />
+                                            </Storyboard>
+                                        </BeginStoryboard>
+                                    </Trigger.EnterActions>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
                     <TextBlock Text="{Binding KanbanMoveMessage}" Foreground="#25496E" TextWrapping="Wrap"/>
                 </Border>
             </Grid>
@@ -144,12 +159,38 @@
                                             <ItemsControl.ItemTemplate>
                                                 <DataTemplate>
                                                     <Border Background="#F8FAFC"
-                                                            BorderBrush="#E2E8F0"
                                                             BorderThickness="1"
                                                             CornerRadius="6"
                                                             Padding="10"
                                                             Margin="0,0,0,10"
                                                             PreviewMouseLeftButtonDown="CardMousePressed">
+                                                        <Border.RenderTransform>
+                                                            <TranslateTransform />
+                                                        </Border.RenderTransform>
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="BorderBrush" Value="#E2E8F0" />
+                                                                <Style.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter Property="BorderBrush" Value="#A9BED6" />
+                                                                        <Trigger.EnterActions>
+                                                                            <BeginStoryboard>
+                                                                                <Storyboard>
+                                                                                    <DoubleAnimation Storyboard.TargetProperty="RenderTransform.(TranslateTransform.Y)" To="-2" Duration="0:0:0.12" />
+                                                                                </Storyboard>
+                                                                            </BeginStoryboard>
+                                                                        </Trigger.EnterActions>
+                                                                        <Trigger.ExitActions>
+                                                                            <BeginStoryboard>
+                                                                                <Storyboard>
+                                                                                    <DoubleAnimation Storyboard.TargetProperty="RenderTransform.(TranslateTransform.Y)" To="0" Duration="0:0:0.16" />
+                                                                                </Storyboard>
+                                                                            </BeginStoryboard>
+                                                                        </Trigger.ExitActions>
+                                                                    </Trigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
                                                         <StackPanel>
                                                             <Grid>
                                                                 <Grid.ColumnDefinitions>

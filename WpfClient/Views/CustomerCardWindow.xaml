@@ -1,0 +1,153 @@
+﻿<Window
+    x:Class="WpfClient.Views.CustomerCardWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="clr-namespace:WpfClient.Models"
+    Title="{Binding Name}"
+    Width="760"
+    Height="560"
+    MinWidth="620"
+    MinHeight="420"
+    Background="#F5F7FA"
+    WindowStartupLocation="CenterOwner">
+    <Window.Resources>
+        <x:Static x:Key="T" Member="models:LocalizationManager.Instance" />
+    </Window.Resources>
+    <Grid Margin="20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Margin="0,0,0,14">
+            <TextBlock
+                FontSize="22"
+                FontWeight="SemiBold"
+                Foreground="#17202B"
+                Text="{Binding Name}" />
+            <TextBlock
+                Margin="0,4,0,0"
+                Foreground="#687789"
+                Text="{Binding ContactText}"
+                TextWrapping="Wrap"
+                Visibility="{Binding HasContact, Converter={StaticResource BooleanToVisibilityConverter}}" />
+        </StackPanel>
+
+        <UniformGrid
+            Grid.Row="1"
+            Margin="0,0,0,14"
+            Columns="4">
+            <Border
+                Margin="0,0,10,0"
+                Padding="14"
+                Background="#FFFFFF"
+                BorderBrush="#D9E1EA"
+                BorderThickness="1"
+                CornerRadius="6">
+                <StackPanel>
+                    <TextBlock Foreground="#687789" Text="{Binding [TotalOrders], Source={StaticResource T}}" />
+                    <TextBlock
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        Foreground="#17202B"
+                        Text="{Binding OrderCount}" />
+                </StackPanel>
+            </Border>
+            <Border
+                Margin="0,0,10,0"
+                Padding="14"
+                Background="#FFFFFF"
+                BorderBrush="#D9E1EA"
+                BorderThickness="1"
+                CornerRadius="6">
+                <StackPanel>
+                    <TextBlock Foreground="#687789" Text="{Binding [CustomerActiveOrders], Source={StaticResource T}}" />
+                    <TextBlock
+                        FontSize="24"
+                        FontWeight="SemiBold"
+                        Foreground="#255C99"
+                        Text="{Binding ActiveCount}" />
+                </StackPanel>
+            </Border>
+            <Border
+                Margin="0,0,10,0"
+                Padding="14"
+                Background="#FFFFFF"
+                BorderBrush="#D9E1EA"
+                BorderThickness="1"
+                CornerRadius="6">
+                <StackPanel>
+                    <TextBlock Foreground="#687789" Text="{Binding [CustomerSpent], Source={StaticResource T}}" />
+                    <TextBlock
+                        FontSize="17"
+                        FontWeight="SemiBold"
+                        Foreground="#17202B"
+                        Text="{Binding SpentText}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+            <Border
+                Padding="14"
+                Background="#FFFFFF"
+                BorderBrush="#D9E1EA"
+                BorderThickness="1"
+                CornerRadius="6">
+                <StackPanel>
+                    <TextBlock Foreground="#687789" Text="{Binding [CustomerLastOrder], Source={StaticResource T}}" />
+                    <TextBlock
+                        FontSize="17"
+                        FontWeight="SemiBold"
+                        Foreground="#17202B"
+                        Text="{Binding LastOrderText}" />
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <Border
+            Grid.Row="2"
+            Padding="12"
+            Background="#FFFFFF"
+            BorderBrush="#D9E1EA"
+            BorderThickness="1"
+            CornerRadius="6">
+            <DataGrid
+                x:Name="OrdersGrid"
+                AutoGenerateColumns="False"
+                CanUserAddRows="False"
+                IsReadOnly="True"
+                ItemsSource="{Binding Orders}"
+                MouseDoubleClick="OrdersGrid_MouseDoubleClick"
+                ToolTip="{Binding [CustomerOpenOrderHint], Source={StaticResource T}}">
+                <DataGrid.Columns>
+                    <DataGridTextColumn
+                        Width="130"
+                        Binding="{Binding Number}"
+                        Header="{Binding [Number], Source={x:Static models:LocalizationManager.Instance}}" />
+                    <DataGridTextColumn
+                        Width="110"
+                        Binding="{Binding CreatedAtText}"
+                        Header="{Binding [Date], Source={x:Static models:LocalizationManager.Instance}}" />
+                    <DataGridTextColumn
+                        Width="*" MinWidth="150"
+                        Binding="{Binding StatusText}"
+                        Header="{Binding [Status], Source={x:Static models:LocalizationManager.Instance}}" />
+                    <DataGridTextColumn
+                        Width="140"
+                        Binding="{Binding TotalText}"
+                        Header="{Binding [Total], Source={x:Static models:LocalizationManager.Instance}}" />
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+
+        <Button
+            Grid.Row="3"
+            Width="110"
+            Margin="0,14,0,0"
+            HorizontalAlignment="Right"
+            Content="{Binding [Close], Source={StaticResource T}}"
+            IsCancel="True"
+            Style="{StaticResource ActionButtonStyle}" />
+    </Grid>
+</Window>

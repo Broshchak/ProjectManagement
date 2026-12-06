@@ -24,6 +24,9 @@
                                 Margin="0,0,8,0" />
                         <Button Content="{Binding Path=T[Refresh]}"
                                 Command="{Binding RefreshDataCommand}"
+                                Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,0" />
+                        <Button Content="{Binding Path=T[ExportCsv]}"
+                                Command="{Binding ExportOrdersCsvCommand}"
                                 Style="{StaticResource ActionButtonStyle}" />
                     </StackPanel>
 
@@ -153,7 +156,7 @@
 
                             <TextBlock Grid.Row="2" Text="{Binding Path=T[Customer]}" Foreground="#687789" Margin="0,0,12,8" />
                             <StackPanel Grid.Row="2" Grid.Column="1" Margin="0,0,0,8">
-                                <TextBlock Text="{Binding SelectedOrderDetails.Customer}" />
+                                <TextBlock ToolTip="{Binding T[CustomerCardHint]}"><Hyperlink Command="{Binding OpenCustomerCardCommand}"><Run Text="{Binding SelectedOrderDetails.Customer, Mode=OneWay}" /></Hyperlink></TextBlock>
                                 <TextBlock Text="{Binding SelectedOrderDetails.CustomerContactText}" TextWrapping="Wrap" Foreground="#687789" />
                             </StackPanel>
 
@@ -194,18 +197,49 @@
                                    FontWeight="SemiBold"
                                    Foreground="#17202B"
                                    Margin="0,0,0,8" />
-                        <DataGrid ItemsSource="{Binding SelectedOrderDetails.StatusHistory}"
-                                  AutoGenerateColumns="False"
-                                  CanUserAddRows="False"
-                                  IsReadOnly="True"
-                                  MaxHeight="220">
-                            <DataGrid.Columns>
-                                <DataGridTextColumn Header="{Binding Path=[Date], Source={x:Static models:LocalizationManager.Instance}}" Binding="{Binding ChangedAtText}" Width="120" />
-                                <DataGridTextColumn Header="{Binding Path=[FromStatus], Source={x:Static models:LocalizationManager.Instance}}" Binding="{Binding PreviousStatusText}" Width="115" />
-                                <DataGridTextColumn Header="{Binding Path=[ToStatus], Source={x:Static models:LocalizationManager.Instance}}" Binding="{Binding NewStatusText}" Width="115" />
-                                <DataGridTextColumn Header="{Binding Path=[User], Source={x:Static models:LocalizationManager.Instance}}" Binding="{Binding ChangedBy}" Width="*" />
-                            </DataGrid.Columns>
-                        </DataGrid>
+                        <ItemsControl ItemsSource="{Binding SelectedOrderDetails.StatusHistory}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="22" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <!-- The line joins the dots; the newest (current) state has no line below it. -->
+                                        <Rectangle x:Name="Line" Width="2" Fill="#D9E1EA" HorizontalAlignment="Center" Margin="0,14,0,0" />
+                                        <Ellipse x:Name="Dot" Width="10" Height="10" Fill="#9AA8B8" VerticalAlignment="Top" Margin="0,5,0,0" />
+                                        <StackPanel Grid.Column="1" Margin="6,0,0,14">
+                                            <TextBlock FontWeight="SemiBold" Foreground="#17202B" TextWrapping="Wrap">
+                                                <Run Text="{Binding PreviousStatusText, Mode=OneWay}" />
+                                                <Run Text=" → " Foreground="#687789" />
+                                                <Run Text="{Binding NewStatusText, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock Foreground="#687789" TextWrapping="Wrap">
+                                                <Run Text="{Binding ChangedAtText, Mode=OneWay}" />
+                                                <Run Text=" · " />
+                                                <Run Text="{Binding ChangedBy, Mode=OneWay}" />
+                                            </TextBlock>
+                                            <TextBlock x:Name="Duration" Text="{Binding TimeInStatusText}" Foreground="#526377" />
+                                            <Border Background="#F4F7FB" CornerRadius="4" Padding="8,4" Margin="0,4,0,0"
+                                                    Visibility="{Binding HasComment, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                                <TextBlock Text="{Binding Comment}" TextWrapping="Wrap" FontStyle="Italic" Foreground="#334155" />
+                                            </Border>
+                                        </StackPanel>
+                                    </Grid>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                            <Setter TargetName="Line" Property="Visibility" Value="Hidden" />
+                                            <Setter TargetName="Dot" Property="Fill" Value="#255C99" />
+                                            <Setter TargetName="Duration" Property="Foreground" Value="#255C99" />
+                                            <Setter TargetName="Duration" Property="FontWeight" Value="SemiBold" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding TimeInStatusText}" Value="">
+                                            <Setter TargetName="Duration" Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

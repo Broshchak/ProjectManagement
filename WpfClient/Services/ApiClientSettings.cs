@@ -19,7 +19,7 @@ public sealed class ApiClientSettings
 
         if (!File.Exists(settingsPath))
         {
-            return new ApiClientSettings { ConfigurationError = "Не знайдено appsettings.json. Відновіть налаштування API." };
+            return new ApiClientSettings { ConfigurationError = WpfClient.Models.LocalizationManager.Instance["ConfigMissing"] };
         }
 
         try
@@ -29,7 +29,7 @@ public sealed class ApiClientSettings
 
             if (!document.RootElement.TryGetProperty("ApiClient", out JsonElement apiClient))
             {
-                throw new InvalidDataException("Відсутній розділ ApiClient.");
+                throw new InvalidDataException(WpfClient.Models.LocalizationManager.Instance["ConfigSectionMissing"]);
             }
 
             ApiClientSettings settings = new();
@@ -52,13 +52,13 @@ public sealed class ApiClientSettings
             if (!Uri.TryCreate(settings.BaseUrl, UriKind.Absolute, out Uri? uri) ||
                 (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp) ||
                 settings.TimeoutSeconds is < 1 or > 300)
-                throw new InvalidDataException("Некоректна адреса API або таймаут (1–300 секунд).");
+                throw new InvalidDataException(WpfClient.Models.LocalizationManager.Instance["ConfigInvalid"]);
             settings.BaseUrl = settings.BaseUrl.TrimEnd('/') + "/";
             return settings;
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or JsonException or InvalidOperationException or FormatException)
         {
-            return new ApiClientSettings { ConfigurationError = $"Помилка appsettings.json: {exception.Message}" };
+            return new ApiClientSettings { ConfigurationError = WpfClient.Models.LocalizationManager.Instance.Format("ConfigError", exception.Message) };
         }
     }
 }
