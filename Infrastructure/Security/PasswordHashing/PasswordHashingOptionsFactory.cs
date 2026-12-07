@@ -21,8 +21,7 @@ namespace Infrastructure.Security.PasswordHashing
                 Argon2Parallelism = Int(configuration, "Argon2Parallelism", defaults.Argon2Parallelism),
                 Argon2MaxMemoryKiB = Int(configuration, "Argon2MaxMemoryKiB", defaults.Argon2MaxMemoryKiB),
                 MaxConcurrentMemoryHard = Int(configuration, "MaxConcurrentMemoryHard", defaults.MaxConcurrentMemoryHard),
-                QueueTimeoutSeconds = Int(configuration, "QueueTimeoutSeconds", defaults.QueueTimeoutSeconds),
-                AllowLegacyIdentityV3 = Bool(configuration, "AllowLegacyIdentityV3", defaults.AllowLegacyIdentityV3)
+                QueueTimeoutSeconds = Int(configuration, "QueueTimeoutSeconds", defaults.QueueTimeoutSeconds)
             };
 
             Validate(options);

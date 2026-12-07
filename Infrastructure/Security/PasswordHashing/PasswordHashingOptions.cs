@@ -20,7 +20,5 @@ namespace Infrastructure.Security.PasswordHashing
 
         public int SaltBytes { get; init; } = 16;
         public int HashBytes { get; init; } = 32;
-
-        public bool AllowLegacyIdentityV3 { get; init; } = true;
     }
 }

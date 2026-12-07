@@ -3,7 +3,6 @@ using System.Text;
 using System.Security.Cryptography;
 using Application.Common.Exceptions;
 using Application.Common.Interfaces;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 
 namespace Infrastructure.Security.PasswordHashing
@@ -11,13 +10,11 @@ namespace Infrastructure.Security.PasswordHashing
     public sealed class PasswordHasherService : IPasswordHasher, IDisposable
     {
         private const int MaxStoredHashLength = 512;
-        private static readonly object LegacySubject = new();
 
         private readonly PasswordHashingOptions _options;
         private readonly Dictionary<string, IPasswordHashAlgorithm> _algorithms;
         private readonly IPasswordHashAlgorithm _default;
         private readonly SemaphoreSlim _memoryGate;
-        private readonly PasswordHasher<object> _legacy = new();
         private readonly Lazy<string> _dummyHash;
         private readonly ILogger<PasswordHasherService> _logger;
 
@@ -51,12 +48,6 @@ namespace Infrastructure.Security.PasswordHashing
 
             if (passwordHash.StartsWith("pbkdf2-sha256$", StringComparison.Ordinal))
                 return VerifyPreviousPbkdf2(passwordHash, password);
-
-            // Old ASP.NET Identity V3 hash (base64, no leading '$'): verify on the raw password, then always migrate.
-            if (passwordHash[0] != '$')
-            {
-                return _options.AllowLegacyIdentityV3 ? VerifyLegacy(passwordHash, password) : PasswordVerifyResult.Failed;
-            }
 
             var normalized = Normalize(password);
             if (normalized is null || !PhcString.TryParse(passwordHash, out var phc) || phc is null) return PasswordVerifyResult.Failed;
@@ -106,15 +97,6 @@ namespace Infrastructure.Security.PasswordHashing
             {
                 return PasswordVerifyResult.Failed;
             }
-        }
-
-        private PasswordVerifyResult VerifyLegacy(string passwordHash, string password)
-        {
-            return _legacy.VerifyHashedPassword(LegacySubject, passwordHash, password) switch
-            {
-                PasswordVerificationResult.Success or PasswordVerificationResult.SuccessRehashNeeded => PasswordVerifyResult.SuccessRehashNeeded,
-                _ => PasswordVerifyResult.Failed
-            };
         }
 
         private async Task<T> RunAsync<T>(IPasswordHashAlgorithm algorithm, Func<T> work, CancellationToken ct)
