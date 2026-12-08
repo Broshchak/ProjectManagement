@@ -79,6 +79,12 @@
                              KeyDown="PasswordInput_KeyDown"
                              Margin="0,0,0,10" />
 
+                <CheckBox Content="{Binding Path=T[RememberMe]}"
+                          IsChecked="{Binding RememberMe}"
+                          IsEnabled="{Binding CanSignIn}"
+                          Visibility="{Binding IsRealMode, Converter={StaticResource BooleanToVisibilityConverter}}"
+                          Margin="0,0,0,14" />
+
                 <Border Background="#FDECEC"
                         BorderBrush="#F5B5B5"
                         BorderThickness="1"

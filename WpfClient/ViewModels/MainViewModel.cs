@@ -91,6 +91,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             {
                 void EndSession()
                 {
+                    if (!IsAuthenticated) return;
                     SignOut();
                     LoginError = T["SessionExpired"];
                 }
@@ -130,6 +131,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             navigation.Add(new("Roles", "NavRoles", new RoleAccessView { DataContext = _roleEditor }, []));
         if (_workflowEditor is not null)
             navigation.Add(new("Workflow", "NavWorkflow", new WorkflowEditorView { DataContext = _workflowEditor }, []));
+        if (_apiClient is HttpOrdersApiClient)
+            navigation.Add(new NavigationItem("Profile", "NavProfile", new ProfileView(), []));
         _allNavigationItems = navigation;
 
         NavigationItems = new ObservableCollection<NavigationItem>();
@@ -144,7 +147,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             if (target.Key == "Workflow" && _workflowEditor is not null) await _workflowEditor.LoadAsync();
         });
 
-        SignOutCommand = new RelayCommand(_ => { if (ConfirmDiscardWorkflow()) SignOut(); }, _ => IsAuthenticated);
+        SignOutCommand = new RelayCommand(async _ => { if (ConfirmDiscardWorkflow()) await SignOutFromServerAsync(); },
+            _ => IsAuthenticated && !_signingOut);
         RefreshDataCommand = new RelayCommand(async _ => await LoadClientDataAsync(),
             _ => IsAuthenticated && !IsLoading && !IsOrderStatusActionRunning);
         RefreshReportsCommand = new RelayCommand(async _ => await LoadReportsAsync(), _ => IsAuthenticated && !IsLoading && !IsReportsLoading && CanViewReports);
@@ -946,21 +950,8 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(IsSigningIn));
         try
         {
-            AuthenticatedUser user = await authApiClient.SignInAsync(LoginName.Trim(), password);
-            _sessionVersion++;
-
-            LoginError = null;
-            IsAuthenticated = true;
-            _permissions = (user.Permissions ?? []).ToHashSet(StringComparer.Ordinal);
-            _currentUserId = user.Id;
-            CurrentUserName = user.FullName;
-            CurrentRoleName = user.Role;
-            RefreshNavigationItems();
-
-            await LoadClientDataAsync();
-            if (SelectedItem.Key == "Roles" && _roleEditor is not null) await _roleEditor.LoadAsync();
-            if (SelectedItem.Key == "Workflow" && _workflowEditor is not null) await _workflowEditor.LoadAsync();
-            return IsAuthenticated;
+            var user = await authApiClient.SignInAsync(LoginName.Trim(), password, RememberMe);
+            return await StartAuthenticatedSessionAsync(user);
         }
         catch (Exception exception)
         {
@@ -1011,7 +1002,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         return true;
     }
 
-    private void SignOut()
+    private void SignOut(bool resetApiSession = true)
     {
         _sessionVersion++;
         StopLiveUpdates();
@@ -1037,12 +1028,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         IsOrderDetailsLoading = false;
         SelectedOrderCustomer = null;
         SelectedOrderItemProduct = null;
-        if (_apiClient is IAuthApiClient authApiClient)
-        {
+        if (resetApiSession && _apiClient is IAuthApiClient authApiClient)
             authApiClient.SignOut();
-        }
 
         IsAuthenticated = false;
+        CurrentUserLogin = null;
+        OnPropertyChanged(nameof(CurrentUserLogin));
         CurrentUserName = null;
         CurrentRoleName = null;
         LoginError = null;
@@ -1080,6 +1071,12 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         NavigationItems.Clear();
         foreach (var item in _allNavigationItems)
         {
+            if (item.Key == "Profile")
+            {
+                NavigationItems.Add(item);
+                continue;
+            }
+
             var code = item.Key switch
             {
                 "Dashboard" => "dashboard.read",
@@ -1207,6 +1204,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
 
     private void OnPermissionPropertiesChanged()
     {
+        OnPropertyChanged(nameof(CanLinkTelegram));
         OnPropertyChanged(nameof(CanManageOrders));
         OnPropertyChanged(nameof(CanCreateOrders));
         OnPropertyChanged(nameof(CanManageProducts));

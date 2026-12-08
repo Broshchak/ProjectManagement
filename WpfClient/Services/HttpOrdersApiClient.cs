@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -9,44 +10,94 @@ using WpfClient.Models;
 
 namespace WpfClient.Services;
 
-public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrdersApiClient, IAuthApiClient, IManagementApiClient, IOrderEditingApiClient, IRoleAccessApiClient, IWorkflowApiClient
+public sealed partial class HttpOrdersApiClient(HttpClient httpClient, RememberedSessionStore? sessionStore = null) : IOrdersApiClient, IAuthApiClient, IManagementApiClient, IOrderEditingApiClient, IRoleAccessApiClient, IWorkflowApiClient
 {
     private readonly object _sessionLock = new();
-    private readonly SemaphoreSlim _refreshGate = new(1);
+    private SemaphoreSlim _refreshGate = new(1);
     private CancellationTokenSource _session = new();
     private LoginResponse? _tokens;
+    private bool _rememberSession;
+    private FileStream? _rememberedSessionLease;
+    public bool IsSessionRemembered { get { lock (_sessionLock) return _rememberSession; } }
     public event Action? SessionExpired;
     public event Action? AccessDenied;
 
-    public async Task<AuthenticatedUser> SignInAsync(string login, string password, CancellationToken cancellationToken = default)
+    public Task<AuthenticatedUser> SignInAsync(string login, string password, CancellationToken cancellationToken = default) =>
+        SignInAsync(login, password, false, cancellationToken);
+
+    public async Task<AuthenticatedUser> SignInAsync(string login, string password, bool rememberMe,
+        CancellationToken cancellationToken = default)
     {
-        var session = ResetSession();
+        var session = ResetSession(remember: rememberMe);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(session, cancellationToken);
         try
         {
-            using var response = await httpClient.PostAsJsonAsync("api/auth/login", new LoginRequest(login, password), linked.Token);
-            await EnsureSuccessWithApiMessageAsync(response, linked.Token);
-            var tokens = await ReadTokensAsync(response, linked.Token);
-            SetTokens(session, tokens);
-
-            var user = await GetJsonAsync<CurrentUserResponse>("api/auth/me", linked.Token)
-                ?? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"]);
-            linked.Token.ThrowIfCancellationRequested();
-            return new AuthenticatedUser
+            var gate = GetRefreshGate(session);
+            await gate.WaitAsync(linked.Token);
+            try
             {
-                Login = user.Login,
-                FullName = user.FullName,
-                Role = user.Role,
-                Permissions = user.Permissions,
-                Id = user.Id,
-                AccessTokenExpiresAt = GetTokens(session)?.AccessTokenExpiresAt
-            };
+                using var response = await httpClient.PostAsJsonAsync("api/auth/login", new LoginRequest(login, password), linked.Token);
+                await EnsureSuccessWithApiMessageAsync(response, linked.Token);
+                PersistTokens(session, await ReadTokensAsync(response, linked.Token), replaceSavedSession: true);
+            }
+            finally { gate.Release(); }
+
+            return await GetCurrentUserAsync(session, linked.Token);
         }
         catch
         {
             ResetSession(session);
             throw;
         }
+    }
+
+    public async Task<AuthenticatedUser?> RestoreSessionAsync(CancellationToken cancellationToken = default)
+    {
+        if (sessionStore is null || sessionStore.TryAcquire() is not { } lease) return null;
+
+        var session = ResetSession(remember: true);
+        LoginResponse credentials;
+        lock (_sessionLock)
+        {
+            if (_session.Token != session)
+            {
+                lease.Dispose();
+                return null;
+            }
+            _rememberedSessionLease = lease;
+            var saved = sessionStore.Read();
+            if (saved is null || string.IsNullOrWhiteSpace(saved.RefreshToken) || saved.ExpiresAt <= DateTimeOffset.UtcNow)
+            {
+                ResetSession(session, forget: true);
+                return null;
+            }
+            _tokens = credentials = new() { RefreshToken = saved.RefreshToken, RefreshTokenExpiresAt = saved.ExpiresAt };
+        }
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(session, cancellationToken);
+        try
+        {
+            await RefreshAsync(session, credentials, linked.Token);
+            return await GetCurrentUserAsync(session, linked.Token);
+        }
+        catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
+        {
+            ResetSession(session, forget: true);
+            return null;
+        }
+        catch
+        {
+            ResetSession(session);
+            throw;
+        }
+    }
+
+    private async Task<AuthenticatedUser> GetCurrentUserAsync(CancellationToken session, CancellationToken ct)
+    {
+        var user = await GetJsonAsync<CurrentUserResponse>("api/auth/me", ct)
+            ?? throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"]);
+        ct.ThrowIfCancellationRequested();
+        return new() { Login = user.Login, FullName = user.FullName, Role = user.Role, Permissions = user.Permissions,
+            Id = user.Id, AccessTokenExpiresAt = GetTokens(session)?.AccessTokenExpiresAt };
     }
 
     public async Task<AccessSnapshot> GetMyAccessAsync(CancellationToken ct = default) =>
@@ -87,7 +138,42 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
             ?? throw new InvalidOperationException("API did not return the saved role.");
     }
 
-    public void SignOut() => ResetSession();
+    public void SignOut() => ResetSession(forget: true);
+
+    public Task SignOutAsync(CancellationToken cancellationToken = default) =>
+        EndSessionAsync(false, cancellationToken);
+
+    public Task EndSessionOnCloseAsync(CancellationToken cancellationToken) =>
+        EndSessionAsync(true, cancellationToken);
+
+    private async Task EndSessionAsync(bool preserveRemembered, CancellationToken cancellationToken)
+    {
+        CancellationToken session;
+        lock (_sessionLock) session = _session.Token;
+        try
+        {
+            var gate = GetRefreshGate(session);
+            await gate.WaitAsync(cancellationToken);
+            try
+            {
+                if (preserveRemembered && IsSessionRemembered)
+                {
+                    ResetSession(session);
+                    return;
+                }
+                var refreshToken = GetTokens(session)?.RefreshToken;
+                if (string.IsNullOrWhiteSpace(refreshToken)) return;
+                ResetSession(session, forget: true);
+                using var response = await httpClient.PostAsJsonAsync("api/auth/logout", new { refreshToken }, cancellationToken);
+                await EnsureSuccessWithApiMessageAsync(response, cancellationToken);
+            }
+            finally { gate.Release(); }
+        }
+        finally
+        {
+            if (!preserveRemembered || !IsSessionRemembered) ResetSession(session, forget: !preserveRemembered);
+        }
+    }
 
     /// <summary>Address of the server's live-updates hub.</summary>
     public Uri? LiveUpdatesUri => httpClient.BaseAddress is { } baseAddress ? new Uri(baseAddress, "hubs/orders") : null;
@@ -104,7 +190,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
         return tokens.AccessToken;
     }
 
-    private CancellationToken ResetSession(CancellationToken? expected = null, bool expired = false)
+    private CancellationToken ResetSession(CancellationToken? expected = null, bool expired = false, bool forget = false, bool remember = false)
     {
         CancellationTokenSource previous;
         CancellationToken next;
@@ -114,13 +200,27 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
             previous = _session;
             _session = new();
             next = _session.Token;
+            _refreshGate = new(1);
             _tokens = null;
+            _rememberSession = remember;
+            if (expired || forget) TryClearRememberedSession();
+            _rememberedSessionLease?.Dispose();
+            _rememberedSessionLease = null;
             httpClient.DefaultRequestHeaders.Authorization = null;
         }
         previous.Cancel();
         previous.Dispose();
         if (expired) SessionExpired?.Invoke();
         return next;
+    }
+
+    private SemaphoreSlim GetRefreshGate(CancellationToken session)
+    {
+        lock (_sessionLock)
+        {
+            if (session != _session.Token) throw new OperationCanceledException(session);
+            return _refreshGate;
+        }
     }
 
     private LoginResponse? GetTokens(CancellationToken session)
@@ -132,13 +232,47 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
         }
     }
 
-    private void SetTokens(CancellationToken session, LoginResponse tokens)
+    private void PersistTokens(CancellationToken session, LoginResponse tokens, bool replaceSavedSession = false)
     {
         lock (_sessionLock)
         {
             if (session != _session.Token) throw new OperationCanceledException(session);
             _tokens = tokens;
+            if (sessionStore is null) return;
+            if (replaceSavedSession) _rememberedSessionLease ??= sessionStore.TryAcquire();
+            if (_rememberedSessionLease is null)
+            {
+                _rememberSession = false;
+                return;
+            }
+            if (!_rememberSession || string.IsNullOrWhiteSpace(tokens.RefreshToken) ||
+                tokens.RefreshTokenExpiresAt is not { } expiresAt)
+            {
+                StopRemembering();
+                return;
+            }
+
+            try { sessionStore.Save(new() { RefreshToken = tokens.RefreshToken, ExpiresAt = expiresAt }); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+            {
+                StopRemembering();
+            }
         }
+    }
+
+    private void StopRemembering()
+    {
+        _rememberSession = false;
+        TryClearRememberedSession();
+        _rememberedSessionLease?.Dispose();
+        _rememberedSessionLease = null;
+    }
+
+    private void TryClearRememberedSession()
+    {
+        if (_rememberedSessionLease is null) return;
+        try { sessionStore?.Clear(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
     private static async Task<LoginResponse> ReadTokensAsync(HttpResponseMessage response, CancellationToken ct)
@@ -564,14 +698,16 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
         var response = await SendOnceAsync(tokens);
         try
         {
-            if (response.StatusCode == HttpStatusCode.Unauthorized && tokens is not null && !refreshAttempted)
+            if (response.StatusCode == HttpStatusCode.Unauthorized && tokens is not null &&
+                (!refreshAttempted || !ReferenceEquals(GetTokens(session), tokens)))
             {
                 response.Dispose();
                 tokens = await RefreshAsync(session, tokens, linked.Token);
                 response = await SendOnceAsync(tokens);
             }
 
-            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            if (response.StatusCode == HttpStatusCode.Unauthorized &&
+                ReferenceEquals(GetTokens(session), tokens))
                 ResetSession(session, expired: true);
             if (response.StatusCode == HttpStatusCode.Forbidden && path != "api/auth/me/permissions" && !session.IsCancellationRequested)
                 AccessDenied?.Invoke();
@@ -597,7 +733,8 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
 
     private async Task<LoginResponse> RefreshAsync(CancellationToken session, LoginResponse observed, CancellationToken ct)
     {
-        await _refreshGate.WaitAsync(ct);
+        var gate = GetRefreshGate(session);
+        await gate.WaitAsync(ct);
         try
         {
             var current = GetTokens(session) ?? throw SessionExpiredError();
@@ -617,7 +754,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
                 if (string.IsNullOrWhiteSpace(refreshed.RefreshToken) ||
                     refreshed.AccessTokenExpiresAt is null || refreshed.RefreshTokenExpiresAt is null)
                     throw new InvalidOperationException(LocalizationManager.Instance["ApiNoData"]);
-                SetTokens(session, refreshed);
+                PersistTokens(session, refreshed);
                 return refreshed;
             }
             catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.TooManyRequests)
@@ -631,7 +768,7 @@ public sealed partial class HttpOrdersApiClient(HttpClient httpClient) : IOrders
                 throw;
             }
         }
-        finally { _refreshGate.Release(); }
+        finally { gate.Release(); }
     }
 
     private static ApiException SessionExpiredError() =>

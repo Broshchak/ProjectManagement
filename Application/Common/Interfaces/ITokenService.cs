@@ -5,7 +5,7 @@ namespace Application.Common.Interfaces
     public interface ITokenService
     {
         TimeSpan RefreshTokenLifetime { get; }
-        AccessToken CreateAccessToken(int userId);
+        AccessToken CreateAccessToken(int userId, int passwordVersion);
         string GenerateRefreshToken();
         string HashRefreshToken(string refreshToken);
         string GenerateOpaqueToken();

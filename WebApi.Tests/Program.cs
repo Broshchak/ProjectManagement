@@ -62,6 +62,7 @@ internal static class TestRunner
             workflowMigration = await File.ReadAllTextAsync(Path.Combine(directory.FullName, "SQL/07_order_workflow.sql"));
             await Sql(workflowMigration);
             await Sql(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "SQL/08_report_templates.sql")));
+            await Sql(await File.ReadAllTextAsync(Path.Combine(directory.FullName, "SQL/09_password_version.sql")));
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing", Args = [] });
             builder.Logging.ClearProviders();
             builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
@@ -211,6 +212,49 @@ internal static class TestRunner
                 await Status(await http.PostAsJsonAsync("/api/orders/1/status", new { action = "register" }), HttpStatusCode.Forbidden);
             }
             finally { http.DefaultRequestHeaders.Authorization = admin; }
+        });
+
+        await Test("self-service password change revokes both previous sessions and keeps the current user signed in", async () =>
+        {
+            const string loginName = "password-change-viewer";
+            const string oldPassword = "original-viewer-password";
+            const string newPassword = "replacement-viewer-password";
+            await Read(await http.PostAsJsonAsync("/api/users", new
+            {
+                login = loginName, fullName = "Password Change Viewer", roleCode = "Viewer", password = oldPassword
+            }), HttpStatusCode.Created);
+            var first = await Read(await http.PostAsJsonAsync("/api/auth/login", new { login = loginName, password = oldPassword }));
+            var second = await Read(await http.PostAsJsonAsync("/api/auth/login", new { login = loginName, password = oldPassword }));
+            var adminAuth = http.DefaultRequestHeaders.Authorization;
+            try
+            {
+                http.DefaultRequestHeaders.Authorization = new("Bearer", (string)first["accessToken"]!);
+                await Status(await http.PatchAsJsonAsync("/api/auth/me/password",
+                    new { currentPassword = "wrong-password", newPassword }), HttpStatusCode.BadRequest);
+                await Get("/api/auth/me");
+
+                var replacement = await Read(await http.PatchAsJsonAsync("/api/auth/me/password",
+                    new { currentPassword = oldPassword, newPassword }));
+                foreach (var previous in new[] { first, second })
+                {
+                    http.DefaultRequestHeaders.Authorization = new("Bearer", (string)previous["accessToken"]!);
+                    await Status(await http.GetAsync("/api/auth/me"), HttpStatusCode.Unauthorized);
+                    await Status(await http.PostAsJsonAsync("/api/auth/refresh",
+                        new { refreshToken = (string)previous["refreshToken"]! }), HttpStatusCode.Unauthorized);
+                }
+
+                var refreshed = await Read(await http.PostAsJsonAsync("/api/auth/refresh",
+                    new { refreshToken = (string)replacement["refreshToken"]! }));
+                http.DefaultRequestHeaders.Authorization = new("Bearer", (string)refreshed["accessToken"]!);
+                Check((string)(await Get("/api/auth/me"))["login"]! == loginName, "Replacement session changed the user");
+                await Status(await http.PostAsJsonAsync("/api/auth/login",
+                    new { login = loginName, password = oldPassword }), HttpStatusCode.Unauthorized);
+                await Read(await http.PostAsJsonAsync("/api/auth/login", new { login = loginName, password = newPassword }));
+                var logout = new { refreshToken = (string)refreshed["refreshToken"]! };
+                await Status(await http.PostAsJsonAsync("/api/auth/logout", logout), HttpStatusCode.NoContent);
+                await Status(await http.PostAsJsonAsync("/api/auth/refresh", logout), HttpStatusCode.Unauthorized);
+            }
+            finally { http.DefaultRequestHeaders.Authorization = adminAuth; }
         });
 
         await Test("Telegram service account can link and report without access to desktop routes", async () =>

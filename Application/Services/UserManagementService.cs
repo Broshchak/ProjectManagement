@@ -62,6 +62,7 @@ public sealed class UserManagementService(IUserRepository users, IPasswordHasher
         if (user is null) return false;
         ValidatePassword(user.Login, password);
         user.PasswordHash = await hasher.HashAsync(password, ct);
+        user.PasswordVersion++;
         return await SaveAndRevokeAsync(id, ct);
     }
 
@@ -73,7 +74,7 @@ public sealed class UserManagementService(IUserRepository users, IPasswordHasher
             return true;
         }, ct);
 
-    private static void ValidatePassword(string login, string password)
+    internal static void ValidatePassword(string login, string password)
     {
         if (string.IsNullOrWhiteSpace(password) || password.Length is < 10 or > AuthService.MaxPasswordLength)
             throw new ValidationException($"Password must be 10–{AuthService.MaxPasswordLength} characters long.");

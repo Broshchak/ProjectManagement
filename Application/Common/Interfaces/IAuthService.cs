@@ -6,6 +6,7 @@ namespace Application.Common.Interfaces
     {
         Task<TokenPairDto?> LoginAsync(LoginDto dto, CancellationToken ct = default);
         Task<TokenPairDto?> RefreshAsync(string refreshToken, CancellationToken ct = default);
+        Task<TokenPairDto?> ChangePasswordAsync(int userId, ChangeOwnPasswordDto dto, CancellationToken ct = default);
         Task LogoutAsync(string refreshToken, CancellationToken ct = default);
     }
 }

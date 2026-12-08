@@ -14,6 +14,7 @@ namespace Infrastructure.Persistence.Configurations
             builder.Property(u => u.RoleId).HasColumnName("role_id").IsRequired();
             builder.Property(u => u.Login).HasColumnName("login").HasMaxLength(100).IsRequired();
             builder.Property(u => u.PasswordHash).HasColumnName("password_hash").IsRequired();
+            builder.Property(u => u.PasswordVersion).HasColumnName("password_version").IsConcurrencyToken();
             builder.Property(u => u.FullName).HasColumnName("full_name").HasMaxLength(150).IsRequired();
             builder.Property(u => u.TelegramAllowed).HasColumnName("telegram_allowed").HasDefaultValue(false);
             builder.Property(u => u.TelegramUserId).HasColumnName("telegram_user_id");

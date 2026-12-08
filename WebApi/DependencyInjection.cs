@@ -65,6 +65,13 @@ namespace WebApi
                                 return;
                             }
 
+                            var passwordVersion = context.Principal?.FindFirst(AppClaims.PasswordVersion)?.Value ?? "0";
+                            if (!int.TryParse(passwordVersion, out var version) || version != info.PasswordVersion)
+                            {
+                                context.Fail("Password changed.");
+                                return;
+                            }
+
                             ((ClaimsIdentity)context.Principal!.Identity!).AddClaim(new Claim(AppClaims.Role, info.RoleCode));
                         }
                     };

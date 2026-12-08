@@ -6,19 +6,33 @@ namespace WpfClient;
 
 public partial class MainWindow : Window
 {
+    private bool _closing;
+    private bool _canClose;
+
     public MainWindow()
     {
         InitializeComponent();
+        Loaded += RestoreSessionOnLoad;
     }
 
-    protected override void OnClosing(CancelEventArgs e)
+    private async void RestoreSessionOnLoad(object sender, RoutedEventArgs e)
     {
-        if (DataContext is MainViewModel vm && !vm.ConfirmDiscardWorkflow()) e.Cancel = true;
+        Loaded -= RestoreSessionOnLoad;
+        if (DataContext is MainViewModel vm) await vm.RestoreSessionAsync();
+    }
+
+    protected override async void OnClosing(CancelEventArgs e)
+    {
         base.OnClosing(e);
-    }
+        if (e.Cancel || _canClose || DataContext is not MainViewModel vm) return;
+        e.Cancel = true;
+        if (_closing || !vm.ConfirmDiscardWorkflow()) return;
 
-    private void LoginView_Loaded(object sender, RoutedEventArgs e)
-    {
-
+        _closing = true;
+        IsEnabled = false;
+        await Task.Yield();
+        await vm.EndSessionOnCloseAsync();
+        _canClose = true;
+        Close();
     }
 }

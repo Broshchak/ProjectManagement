@@ -7,6 +7,11 @@ namespace Application.Dtos.Auth
         public override string ToString() => $"LoginDto {{ Login = {Login} }}";
     }
 
+    public record ChangeOwnPasswordDto(string CurrentPassword, string NewPassword)
+    {
+        public override string ToString() => "ChangeOwnPasswordDto { }";
+    }
+
     public record RefreshTokenDto(string RefreshToken)
     {
         public override string ToString() => "RefreshTokenDto { }";
@@ -29,5 +34,5 @@ namespace Application.Dtos.Auth
     }
 
     /// <summary>Minimal per-request identity data loaded from the DB (immediate revocation).</summary>
-    public record AuthUserInfo(int Id, string RoleCode);
+    public record AuthUserInfo(int Id, string RoleCode, int PasswordVersion);
 }

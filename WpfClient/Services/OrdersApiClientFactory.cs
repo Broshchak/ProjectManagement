@@ -17,6 +17,6 @@ public static class OrdersApiClientFactory
             Timeout = TimeSpan.FromSeconds(settings.TimeoutSeconds)
         };
 
-        return new HttpOrdersApiClient(httpClient);
+        return new HttpOrdersApiClient(httpClient, new RememberedSessionStore(httpClient.BaseAddress));
     }
 }

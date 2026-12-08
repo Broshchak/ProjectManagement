@@ -45,6 +45,7 @@ namespace Application.Security
 
     public static class AppClaims
     {
+        public const string PasswordVersion = "pwd_ver";
         public const string Subject = "sub";
         public const string Role = "role";
     }

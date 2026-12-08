@@ -6,6 +6,7 @@
         public int RoleId { get; set; }
         public string Login { get; set; } = string.Empty;
         public string PasswordHash { get; set; } = string.Empty;
+        public int PasswordVersion { get; set; }
         public string FullName { get; set; } = string.Empty;
         public bool TelegramAllowed { get; set; }
         public long? TelegramUserId { get; set; }

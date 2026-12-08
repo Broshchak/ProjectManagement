@@ -54,6 +54,18 @@ namespace WebApi.Controllers
                 : InvalidCredentials();
         }
 
+        [HttpPatch("me/password")]
+        [EnableRateLimiting("login")]
+        [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+        public async Task<IActionResult> ChangePassword([FromBody] ChangeOwnPasswordDto dto, CancellationToken ct)
+        {
+            var userId = int.Parse(User.FindFirst(AppClaims.Subject)!.Value, CultureInfo.InvariantCulture);
+            var tokens = await authService.ChangePasswordAsync(userId, dto, ct);
+            return tokens is null
+                ? Problem(statusCode: StatusCodes.Status400BadRequest, title: "The current password is incorrect.")
+                : Ok(tokens);
+        }
+
         [HttpGet("me/permissions")]
         [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
         public async Task<IActionResult> MyPermissions(CancellationToken ct) =>

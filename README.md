@@ -4,7 +4,7 @@ API documentation: https://project-management3.runasp.net/scalar/v1#description/
 
 OpenAPI schema: https://project-management3.runasp.net/openapi/v1.json
 
-For an existing PostgreSQL database, apply `SQL/03_auth.sql`, `SQL/04_telegram.sql`, `SQL/05_roles.sql`, `SQL/06_role_permissions.sql`, `SQL/07_order_workflow.sql` and `SQL/08_report_templates.sql` in that order before starting this API. `SQL/01_create_schema.sql` recreates tables and is for new or disposable databases.
+For an existing PostgreSQL database, apply `SQL/03_auth.sql`, `SQL/04_telegram.sql`, `SQL/05_roles.sql`, `SQL/06_role_permissions.sql`, `SQL/07_order_workflow.sql`, `SQL/08_report_templates.sql` and `SQL/09_password_version.sql` in that order before starting this API. `SQL/01_create_schema.sql` recreates tables and is for new or disposable databases.
 
 Set the connection string and JWT signing key through server configuration. If the API sits behind a reverse proxy, set `ReverseProxy__KnownProxies` to the comma-separated IP addresses of the trusted proxies. The Telegram allowlist and rate limits use the resulting client IP.
 

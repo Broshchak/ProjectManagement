@@ -1,0 +1,85 @@
+<UserControl x:Class="WpfClient.Views.ProfileView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Loaded="Profile_Loaded" Unloaded="Profile_Unloaded">
+    <UserControl.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="White" />
+            <Setter Property="BorderBrush" Value="#D9E1EA" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="20" />
+            <Setter Property="Margin" Value="0,0,0,16" />
+        </Style>
+        <Style x:Key="Title" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="18" />
+            <Setter Property="Margin" Value="0,0,0,12" />
+        </Style>
+        <Style x:Key="PasswordInput" TargetType="PasswordBox">
+            <Setter Property="MinHeight" Value="34" />
+            <Setter Property="Padding" Value="8" />
+            <Setter Property="Margin" Value="0,4,0,10" />
+        </Style>
+    </UserControl.Resources>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel MaxWidth="480" HorizontalAlignment="Left" MinWidth="320">
+            <Border Style="{StaticResource Card}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Margin="0,0,24,0">
+                        <TextBlock Text="{Binding Path=T[ProfileFullName]}" Margin="0,0,0,8" />
+                        <TextBlock Text="{Binding Path=T[ProfileLogin]}" Margin="0,0,0,8" />
+                        <TextBlock Text="{Binding Path=T[ProfileRole]}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <TextBlock Text="{Binding CurrentUserName}" Margin="0,0,0,8" />
+                        <TextBlock Text="{Binding CurrentUserLogin}" Margin="0,0,0,8" />
+                        <TextBlock Text="{Binding CurrentRoleName}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="{Binding Path=T[ChangePassword]}" Style="{StaticResource Title}" />
+                    <StackPanel x:Name="PasswordForm">
+                        <Label Target="{Binding ElementName=CurrentPassword}" Padding="0" Content="{Binding Path=T[CurrentPassword]}" />
+                        <PasswordBox x:Name="CurrentPassword" Style="{StaticResource PasswordInput}" MaxLength="128" />
+                        <Label Target="{Binding ElementName=NewPassword}" Padding="0" Content="{Binding Path=T[NewPassword]}" />
+                        <PasswordBox x:Name="NewPassword" Style="{StaticResource PasswordInput}" MaxLength="128" />
+                        <Label Target="{Binding ElementName=ConfirmPassword}" Padding="0" Content="{Binding Path=T[ConfirmNewPassword]}" />
+                        <PasswordBox x:Name="ConfirmPassword" Style="{StaticResource PasswordInput}" MaxLength="128" />
+                        <Button Content="{Binding Path=T[ChangePassword]}" Click="ChangePassword_Click"
+                                HorizontalAlignment="Left" Style="{StaticResource ActionButtonStyle}" />
+                    </StackPanel>
+                    <TextBlock x:Name="PasswordMessage" TextWrapping="Wrap" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <StackPanel>
+                    <TextBlock Text="Telegram" Style="{StaticResource Title}" />
+                    <TextBlock x:Name="TelegramStatus" Margin="0,0,0,8" />
+                    <WrapPanel x:Name="TelegramActions">
+                        <Button Content="{Binding Path=T[Refresh]}" Click="RefreshTelegram_Click"
+                                Style="{StaticResource ActionButtonStyle}" Margin="0,0,8,0" />
+                        <Button x:Name="LinkButton" Content="{Binding Path=T[TelegramConnect]}" Click="CreateLink_Click"
+                                Style="{StaticResource ActionButtonStyle}" IsEnabled="{Binding CanLinkTelegram}" Visibility="Collapsed" />
+                        <Button x:Name="UnlinkButton" Content="{Binding Path=T[TelegramDisconnect]}" Click="Unlink_Click"
+                                Style="{StaticResource ActionButtonStyle}" Visibility="Collapsed" />
+                    </WrapPanel>
+                    <StackPanel x:Name="LinkDetails" Visibility="Collapsed" Margin="0,10,0,0">
+                        <TextBlock x:Name="LinkExpiry" Margin="0,0,0,8" />
+                        <Button Content="{Binding Path=T[TelegramOpen]}" Click="OpenLink_Click"
+                                HorizontalAlignment="Left" Style="{StaticResource ActionButtonStyle}" />
+                    </StackPanel>
+                    <TextBlock x:Name="TelegramError" TextWrapping="Wrap" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

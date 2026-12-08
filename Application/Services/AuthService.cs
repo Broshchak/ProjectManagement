@@ -15,7 +15,10 @@ namespace Application.Services
         public const int MaxPasswordLength = 128;
         private const int MaxRefreshTokenLength = 200;
 
-        public async Task<TokenPairDto?> LoginAsync(LoginDto dto, CancellationToken ct = default)
+        public Task<TokenPairDto?> LoginAsync(LoginDto dto, CancellationToken ct = default) =>
+            unitOfWork.InTransactionAsync(token => LoginCoreAsync(dto, token), ct);
+
+        private async Task<TokenPairDto?> LoginCoreAsync(LoginDto dto, CancellationToken ct)
         {
             var login = LoginRules.Normalize(dto.Login);
             var password = dto.Password ?? string.Empty;
@@ -47,7 +50,7 @@ namespace Application.Services
             var now = DateTime.UtcNow;
             await refreshTokens.DeleteExpiredAsync(user.Id, now, ct);
 
-            return await IssueAsync(user.Id, Guid.NewGuid(), now, ct);
+            return await IssueAsync(user.Id, user.PasswordVersion, Guid.NewGuid(), now, ct);
         }
 
         public async Task<TokenPairDto?> RefreshAsync(string refreshToken, CancellationToken ct = default)
@@ -89,8 +92,27 @@ namespace Application.Services
                 return null;
             }
 
-            return await IssueAsync(existing.UserId, existing.FamilyId, now, ct);
+            return await IssueAsync(existing.UserId, info.PasswordVersion, existing.FamilyId, now, ct);
         }
+
+        public Task<TokenPairDto?> ChangePasswordAsync(int userId, ChangeOwnPasswordDto dto, CancellationToken ct = default) =>
+            unitOfWork.InTransactionAsync<TokenPairDto?>(async token =>
+            {
+                if (string.IsNullOrEmpty(dto.CurrentPassword) || dto.CurrentPassword.Length > MaxPasswordLength)
+                    return null;
+
+                var user = await users.FindAsync(userId, token);
+                if (user is null || await users.GetActiveAuthInfoAsync(userId, token) is null ||
+                    await hasher.VerifyAsync(user.PasswordHash, dto.CurrentPassword, token) == PasswordVerifyResult.Failed)
+                    return null;
+
+                UserManagementService.ValidatePassword(user.Login, dto.NewPassword);
+                user.PasswordHash = await hasher.HashAsync(dto.NewPassword, token);
+                user.PasswordVersion++;
+                var now = DateTime.UtcNow;
+                await refreshTokens.RevokeAllForUserAsync(userId, now, token);
+                return await IssueAsync(userId, user.PasswordVersion, Guid.NewGuid(), now, token);
+            }, ct);
 
         public async Task LogoutAsync(string refreshToken, CancellationToken ct = default)
         {
@@ -103,7 +125,7 @@ namespace Application.Services
             }
         }
 
-        private async Task<TokenPairDto> IssueAsync(int userId, Guid familyId, DateTime now, CancellationToken ct)
+        private async Task<TokenPairDto> IssueAsync(int userId, int passwordVersion, Guid familyId, DateTime now, CancellationToken ct)
         {
             var rawRefreshToken = tokens.GenerateRefreshToken();
             var refreshExpiresAt = now.Add(tokens.RefreshTokenLifetime);
@@ -118,7 +140,7 @@ namespace Application.Services
 
             await unitOfWork.SaveChangesAsync(ct);
 
-            var access = tokens.CreateAccessToken(userId);
+            var access = tokens.CreateAccessToken(userId, passwordVersion);
             return new TokenPairDto(access.Token, access.ExpiresAt, rawRefreshToken, refreshExpiresAt);
         }
     }

@@ -16,7 +16,7 @@ namespace Infrastructure.Security
 
         public TimeSpan RefreshTokenLifetime => TimeSpan.FromDays(options.RefreshTokenDays);
 
-        public AccessToken CreateAccessToken(int userId)
+        public AccessToken CreateAccessToken(int userId, int passwordVersion)
         {
             var now = DateTime.UtcNow;
             var expires = now.AddMinutes(options.AccessTokenMinutes);
@@ -27,6 +27,7 @@ namespace Infrastructure.Security
                 Subject = new ClaimsIdentity(
                 [
                     new Claim(AppClaims.Subject, userId.ToString(CultureInfo.InvariantCulture)),
+                    new Claim(AppClaims.PasswordVersion, passwordVersion.ToString(CultureInfo.InvariantCulture)),
                     new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N"))
                 ]),
                 NotBefore = now,

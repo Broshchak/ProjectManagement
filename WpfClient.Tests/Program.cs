@@ -169,6 +169,52 @@ internal static class Program
             Check(server.Http.DefaultRequestHeaders.Authorization is null, "Token retained after signout");
         });
 
+        await Test("Remember me protects the refresh token and keeps it current through rotation and password change", async () =>
+        {
+            var folder = Directory.CreateTempSubdirectory("wpf-session-tests-");
+            try
+            {
+                using Fake server = new(r => r.RequestUri!.AbsolutePath switch
+                {
+                    "/api/auth/login" => Pair("first"),
+                    "/api/auth/refresh" => Pair("rotated"),
+                    "/api/auth/me/password" => Pair("replacement"),
+                    "/api/auth/logout" => new(HttpStatusCode.NoContent),
+                    _ => Json("""{"id":42,"login":"custom","fullName":"Actual user","role":"Viewer"}""")
+                });
+                var store = new RememberedSessionStore(server.Http.BaseAddress!, folder.FullName);
+                var first = new HttpOrdersApiClient(server.Http, store);
+                await first.SignInAsync("custom", "password", rememberMe: true);
+                string file = Directory.GetFiles(folder.FullName, "*.bin").Single();
+                string rawData = Encoding.UTF8.GetString(await File.ReadAllBytesAsync(file));
+                Check(!rawData.Contains("refresh-first") && !rawData.Contains("access-first"), "Credentials were stored in plain text");
+                var restored = new HttpOrdersApiClient(server.Http, store);
+                Check(await restored.RestoreSessionAsync() is null && !server.Paths.Contains("/api/auth/refresh"),
+                    "A second instance attempted to reuse an in-use refresh token");
+                await first.EndSessionOnCloseAsync(CancellationToken.None);
+                Check(!server.Paths.Contains("/api/auth/logout"), "Closing a remembered session called logout");
+
+                Check((await restored.RestoreSessionAsync())?.Id == 42, "Remembered session was not restored");
+                Check(server.Bodies[server.Paths.IndexOf("/api/auth/refresh")]!.Contains("refresh-first"), "Wrong token sent to refresh");
+                await restored.ChangeOwnPasswordAsync("password", "replacement-password");
+                Check(server.Authorization.Last() == "Bearer access-rotated", "Password request did not use the rotated token");
+                await restored.SignOutAsync();
+                Check(server.Paths.Last() == "/api/auth/logout" && server.Bodies.Last()!.Contains("refresh-replacement"),
+                    "Logout did not send the replacement refresh token");
+                Check(!File.Exists(file) && await restored.RestoreSessionAsync() is null, "Signed-out session remained on disk");
+
+                await restored.SignInAsync("custom", "password");
+                await restored.EndSessionOnCloseAsync(CancellationToken.None);
+                Check(server.Paths.Last() == "/api/auth/logout" && !File.Exists(file), "Closing an unsaved session did not log out");
+            }
+            finally { folder.Delete(recursive: true); }
+
+            static HttpResponseMessage Pair(string name) => Json($$"""
+                {"accessToken":"access-{{name}}","refreshToken":"refresh-{{name}}",
+                 "accessTokenExpiresAt":"2099-10-25T12:00:00Z","refreshTokenExpiresAt":"2099-11-01T12:00:00Z"}
+                """);
+        });
+
         await Test("expired token is rejected before another protected request", async () =>
         {
             using Fake server = new(_ => Json("""{"accessToken":"expired","accessTokenExpiresAt":"2000-01-01T00:00:00Z"}"""));
@@ -338,7 +384,7 @@ internal static class Program
             });
             var vm = new MainViewModel(new ApiClientSettings { UseMockData = false }, server.Client) { LoginName = "custom" };
             Check(await vm.SignInAsync("password"), "Could not sign in with a custom role");
-            Check(vm.NavigationItems.Select(n => n.Key).SequenceEqual(new[] { "Orders", "Products", "Reports" }) &&
+            Check(vm.NavigationItems.Select(n => n.Key).SequenceEqual(new[] { "Orders", "Products", "Reports", "Profile" }) &&
                 vm.Orders.Count > 0 && vm.HasLoadedReports && !vm.CanManageOrders && !vm.CanManageProducts,
                 "Visibility or write controls ignored the server snapshot");
 
@@ -349,7 +395,7 @@ internal static class Program
             try { await server.Client.GetOrdersReportAsync(); }
             catch (ApiException ex) when (ex.StatusCode == HttpStatusCode.Forbidden) { }
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-            Check(vm.NavigationItems.Select(n => n.Key).SequenceEqual(new[] { "Products" }) &&
+            Check(vm.NavigationItems.Select(n => n.Key).SequenceEqual(new[] { "Products", "Profile" }) &&
                 vm.SelectedItem.Key == "Products" && vm.Orders.Count == 0 && vm.SelectedOrderDetails is null &&
                 !vm.HasLoadedReports && !vm.CanViewReports, "Revoked data or navigation remained visible");
         });
@@ -983,6 +1029,7 @@ internal static class Program
             string folder = Path.Combine(AppContext.BaseDirectory, "qa");
             Directory.CreateDirectory(folder);
             Render(new LoginView { DataContext = vm }, Path.Combine(folder, "login.png"), 1000, 800);
+            Render(new ProfileView { DataContext = vm }, Path.Combine(folder, "profile.png"), 1000, 720);
             Render(new UsersView { DataContext = vm }, Path.Combine(folder, "users.png"), 1000, 500);
             Render(new RoleAccessView { DataContext = new RoleAccessViewModel(server.Client, () => Task.CompletedTask) }, Path.Combine(folder, "roles.png"), 1000, 700);
             Render(new ReportsView { DataContext = vm }, Path.Combine(folder, "reports-empty.png"), 1280, 720);

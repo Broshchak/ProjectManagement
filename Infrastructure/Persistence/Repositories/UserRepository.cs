@@ -22,7 +22,7 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
         (from user in db.Set<AppUserEntity>().AsNoTracking()
          join role in db.Set<RoleEntity>().AsNoTracking() on user.RoleId equals role.Id
          where user.Id == userId && user.IsActive && role.IsActive
-         select new AuthUserInfo(user.Id, role.Code)).FirstOrDefaultAsync(ct);
+         select new AuthUserInfo(user.Id, role.Code, user.PasswordVersion)).FirstOrDefaultAsync(ct);
 
     public Task<bool> IsLastActiveAdminAsync(int userId, CancellationToken ct = default)
     {
