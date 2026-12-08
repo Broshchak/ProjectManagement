@@ -643,7 +643,7 @@ internal static class Program
             return Task.CompletedTask;
         });
 
-        await Test("Dashboard sales chart covers 14 days, skips cancelled orders and scales to the best day", () =>
+        await Test("Dashboard chart labels daily UAH totals and excludes cancelled orders", () =>
         {
             var build = typeof(MainViewModel).GetMethod("BuildDailySales", BindingFlags.Static | BindingFlags.NonPublic)!;
             DateTime today = new(2026, 10, 20);
@@ -652,11 +652,14 @@ internal static class Program
                 new OrderListItem { Total = 200, CreatedAt = new(2026, 10, 20, 10, 0, 0), Status = "NewOrder" },
                 new OrderListItem { Total = 100, CreatedAt = new(2026, 10, 19, 10, 0, 0), Status = "NewOrder" },
                 new OrderListItem { Total = 900, CreatedAt = new(2026, 10, 19, 11, 0, 0), Status = "Cancelled", StatusCategory = "Cancelled" },
-                new OrderListItem { Total = 500, CreatedAt = new(2026, 9, 1), Status = "NewOrder" }
+                new OrderListItem { Total = 500, CreatedAt = new(2026, 9, 1), Status = "NewOrder" },
+                new OrderListItem { Total = 300, CreatedAt = new(2026, 10, 19), Status = "NewOrder", CurrencyCode = "EUR" }
             }, today])!;
             Check(bars.Count == 14 && bars[^1].Label == "20.10" && bars[^1].Height == ChartBar.MaxHeight &&
                   bars[^2].Height == ChartBar.MaxHeight / 2 && bars.Take(12).All(bar => bar.Height == 0),
                 "Daily sales bars are wrong");
+            Check(bars[^1].ValueLabel == "200" && bars[^2].ValueLabel == "100" && bars[0].ValueLabel == "0",
+                "Daily totals are missing their visible labels");
             return Task.CompletedTask;
         });
 
@@ -694,6 +697,7 @@ internal static class Program
             for (int i = 0; i < 50 && vm.SelectedOrderDetails?.StatusHistory.Count != 2; i++) await Task.Delay(20);
             string qa = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "qa")).FullName;
             Render(new DashboardView { DataContext = vm }, Path.Combine(qa, "dashboard-charts.png"), 1280, 760);
+            Render(new DashboardView { DataContext = vm }, Path.Combine(qa, "dashboard-charts-narrow.png"), 684, 760);
             Render(new OrdersView { DataContext = vm }, Path.Combine(qa, "orders-timeline.png"), 1280, 760);
             var card = new CustomerCardWindow(new CustomerCard("Actual customer", "123", vm.Orders));
             Render((FrameworkElement)card.Content, Path.Combine(qa, "customer-card.png"), 760, 520);

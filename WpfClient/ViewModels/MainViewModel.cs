@@ -1852,14 +1852,16 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
     /// <summary>Sales of the last 14 days (Kyiv dates), cancelled orders left out.</summary>
     internal static List<ChartBar> BuildDailySales(IEnumerable<OrderListItem> orders, DateTime today)
     {
-        var byDay = orders.Where(order => order.Category != "Cancelled")
+        var byDay = orders.Where(order => order.Category != "Cancelled" &&
+                string.Equals(order.CurrencyCode, "UAH", StringComparison.OrdinalIgnoreCase))
             .GroupBy(order => KyivTime.From(order.CreatedAt).Date)
             .ToDictionary(group => group.Key, group => group.Sum(order => order.Total));
         return ChartBar.Scale(Enumerable.Range(0, 14).Select(offset =>
         {
             var day = today.AddDays(offset - 13);
             decimal total = byDay.GetValueOrDefault(day);
-            return (day.ToString("dd.MM"), total, $"{day:dd.MM.yyyy}: {LocalizationManager.Instance.Format("Money", total)}", "#255C99");
+            string amount = LocalizationManager.Instance.Format("Money", total);
+            return (day.ToString("dd.MM"), total, $"{day:dd.MM.yyyy} · {amount}", "#255C99");
         }).ToList());
     }
 
