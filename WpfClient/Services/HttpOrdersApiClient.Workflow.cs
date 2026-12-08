@@ -16,6 +16,9 @@ public sealed partial class HttpOrdersApiClient
 
     public Task<WorkflowDraft> SaveWorkflowDraftAsync(SaveWorkflowDraft request) =>
         WriteWorkflowAsync<WorkflowDraft>(HttpMethod.Put, "api/workflow/draft", request);
+    public Task<WorkflowDraft> DeleteWorkflowDraftAsync(long expectedDraftVersion) =>
+        WriteWorkflowAsync<WorkflowDraft>(HttpMethod.Delete,
+            FormattableString.Invariant($"api/workflow/draft?expectedDraftVersion={expectedDraftVersion}"), null);
     public Task<WorkflowValidation> ValidateWorkflowDraftAsync(PublishWorkflow request) =>
         WriteWorkflowAsync<WorkflowValidation>(HttpMethod.Post, "api/workflow/draft/validate", request);
     public Task<WorkflowDraft> PublishWorkflowAsync(PublishWorkflow request) =>
@@ -30,9 +33,9 @@ public sealed partial class HttpOrdersApiClient
     private async Task<T> GetWorkflowJsonAsync<T>(string path) where T : class =>
         await GetJsonAsync<T>(path, default) ?? throw new InvalidOperationException(LocalizationManager.Instance["WorkflowEmptyResponse"]);
 
-    private async Task<T> WriteWorkflowAsync<T>(HttpMethod method, string path, object request) where T : class
+    private async Task<T> WriteWorkflowAsync<T>(HttpMethod method, string path, object? request) where T : class
     {
-        using var response = await SendAsync(method, path, JsonContent.Create(request), default);
+        using var response = await SendAsync(method, path, request is null ? null : JsonContent.Create(request), default);
         return await response.Content.ReadFromJsonAsync<T>()
             ?? throw new InvalidOperationException(LocalizationManager.Instance["WorkflowEmptyResponse"]);
     }

@@ -17,7 +17,7 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
 {
     private static readonly string[] CategoryCodes = ["New", "InProgress", "Shipped", "Completed", "Cancelled"];
     private readonly IWorkflowApiClient _api;
-    private readonly Func<Task> _onPublished;
+    private readonly Func<WorkflowDraft, Task> _onPublished;
     private WorkflowDraft? _draft;
     private IReadOnlyList<WorkflowOption> _roles = [];
     private IReadOnlyList<WorkflowOption> _rules = [];
@@ -30,7 +30,8 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
     private WorkflowStateRow? _selectedState;
     private WorkflowTransitionRow? _selectedTransition;
 
-    public WorkflowEditorViewModel(IWorkflowApiClient api, Func<Task> onPublished)
+    public WorkflowEditorViewModel(IWorkflowApiClient api, Func<WorkflowDraft, Task> onPublished,
+        Func<bool>? confirmDeleteDraft = null)
     {
         _api = api;
         _onPublished = onPublished;
@@ -50,6 +51,21 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
             IsDirty = false;
             Message = T["WorkflowDraftSaved"];
         }), _ => IsReady && IsDirty);
+        DeleteDraftCommand = new RelayCommand(async _ =>
+        {
+            bool confirmed = confirmDeleteDraft?.Invoke() ??
+                MessageBox.Show(T["WorkflowDeleteDraftConfirm"], T["NavWorkflow"], MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+            if (!confirmed) return;
+
+            await RunAsync(async version =>
+            {
+                var draft = await _api.DeleteWorkflowDraftAsync(_draft!.Version);
+                if (version != _loadVersion) return;
+                ApplyDraft(draft);
+                Message = T["WorkflowDraftDeleted"];
+            });
+        }, _ => IsReady && (IsDirty || HasUnpublishedChanges));
         ValidateCommand = new RelayCommand(async _ => await RunAsync(async version =>
         {
             var validation = await _api.ValidateWorkflowDraftAsync(CurrentVersion());
@@ -66,7 +82,7 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
             Notify(nameof(HasUnpublishedChanges));
             _validated = false;
             Message = T.Format("WorkflowPublished", published.PublishedRevision);
-            await _onPublished();
+            await _onPublished(published);
         }), _ => IsReady && !IsDirty && _validated);
         AddStateCommand = new RelayCommand(_ =>
         {
@@ -112,6 +128,7 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
     public string? Error { get => _error; private set => Set(ref _error, value); }
     public ICommand RefreshCommand { get; }
     public ICommand SaveCommand { get; }
+    public ICommand DeleteDraftCommand { get; }
     public ICommand ValidateCommand { get; }
     public ICommand PublishCommand { get; }
     public ICommand AddStateCommand { get; }
@@ -128,19 +145,24 @@ public sealed class WorkflowEditorViewModel : WorkflowEditorRow
         var roles = await _api.GetWorkflowRolesAsync();
         var rules = await _api.GetWorkflowRulesAsync();
         if (version != _loadVersion) return;
+        _roles = roles;
+        _rules = rules.Select(rule => rule with { Name = T["WorkflowRule" + rule.Code] }).ToArray();
+        ApplyDraft(draft);
+        Message = T.Format("WorkflowRevision", draft.PublishedRevision);
+    });
+
+    private void ApplyDraft(WorkflowDraft draft)
+    {
         ClearRows();
         _draft = draft;
         Notify(nameof(HasUnpublishedChanges));
         _validated = false;
-        _roles = roles;
-        _rules = rules.Select(rule => rule with { Name = T["WorkflowRule" + rule.Code] }).ToArray();
         foreach (var state in draft.Definition.States.OrderBy(s => s.SortOrder)) AddState(state);
         foreach (var transition in draft.Definition.Transitions) AddTransition(transition);
         SelectedState = States.FirstOrDefault();
         SelectedTransition = Transitions.FirstOrDefault();
         IsDirty = false;
-        Message = T.Format("WorkflowRevision", draft.PublishedRevision);
-    });
+    }
 
     public void Reset()
     {

@@ -38,6 +38,11 @@ public sealed class WorkflowController(OrderWorkflowService workflow, IPermissio
     public async Task<IActionResult> SaveDraft(SaveWorkflowDraft request, CancellationToken ct) =>
         Ok(await workflow.SaveDraftAsync(request, ct));
 
+    [HttpDelete("draft")]
+    [HasPermission(Permissions.WorkflowManage)]
+    public async Task<IActionResult> DeleteDraft([FromQuery] long expectedDraftVersion, CancellationToken ct) =>
+        Ok(await workflow.DeleteDraftAsync(expectedDraftVersion, ct));
+
     [HttpPost("draft/validate")]
     [HasPermission(Permissions.WorkflowManage)]
     public async Task<IActionResult> ValidateDraft([FromBody] PublishWorkflow request, CancellationToken ct) =>

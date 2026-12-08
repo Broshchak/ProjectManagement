@@ -214,6 +214,39 @@ internal static class TestRunner
             finally { http.DefaultRequestHeaders.Authorization = admin; }
         });
 
+        await Test("deleting a workflow draft restores its published version and rejects stale deletes", async () =>
+        {
+            const string path = "/api/workflow/draft";
+            var original = await http.GetFromJsonAsync<WorkflowDraft>(path) ?? throw new Exception("Draft missing");
+            var catalogBefore = await Get("/api/workflow");
+            var extra = new WorkflowState("DraftOnly", "Draft only", 7, "New", false, false, false);
+            var definition = original.Definition with { States = [.. original.Definition.States, extra] };
+            var saved = await Read(await http.PutAsJsonAsync(path, new SaveWorkflowDraft(original.Version, definition)));
+            var savedVersion = (long)saved["version"]!;
+
+            var admin = http.DefaultRequestHeaders.Authorization;
+            try
+            {
+                http.DefaultRequestHeaders.Authorization = null;
+                await Status(await http.DeleteAsync($"{path}?expectedDraftVersion={savedVersion}"), HttpStatusCode.Unauthorized);
+            }
+            finally { http.DefaultRequestHeaders.Authorization = admin; }
+
+            await Status(await http.DeleteAsync($"{path}?expectedDraftVersion={original.Version}"), HttpStatusCode.Conflict);
+            var pending = await http.GetFromJsonAsync<WorkflowDraft>(path);
+            Check(pending?.HasUnpublishedChanges == true && pending.Definition.States.Contains(extra), "Stale deletion changed the draft");
+
+            var reset = await Read(await http.DeleteAsync($"{path}?expectedDraftVersion={savedVersion}"));
+            var reloaded = await http.GetFromJsonAsync<WorkflowDraft>(path);
+            Check(reloaded?.HasUnpublishedChanges == false && reloaded.Version == savedVersion + 1 &&
+                (long)reset["version"]! == reloaded.Version && reloaded.PublishedRevision == original.PublishedRevision &&
+                reloaded.Definition.States.SequenceEqual(original.Definition.States) &&
+                JsonNode.DeepEquals(catalogBefore, await Get("/api/workflow")),
+                "Deletion did not restore the published definition or modified the active workflow");
+            var clean = await Read(await http.DeleteAsync($"{path}?expectedDraftVersion={reloaded!.Version}"));
+            Check((long)clean["version"]! == reloaded.Version, "Deleting an empty draft unnecessarily changed the version");
+        });
+
         await Test("self-service password change revokes both previous sessions and keeps the current user signed in", async () =>
         {
             const string loginName = "password-change-viewer";

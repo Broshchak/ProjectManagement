@@ -57,6 +57,20 @@ public sealed class OrderWorkflowService(IOrderWorkflowRepository workflows, IOr
         }, ct);
     }
 
+    public Task<WorkflowDraft> DeleteDraftAsync(long expectedVersion, CancellationToken ct) =>
+        unitOfWork.InTransactionAsync(async token =>
+        {
+            var row = await workflows.LockAsync(true, token);
+            CheckDraftVersion(row, expectedVersion);
+            if (DefinitionsDiffer(row.Draft, row.Published))
+            {
+                row.Draft = row.Published;
+                row.DraftVersion++;
+                await unitOfWork.SaveChangesAsync(token);
+            }
+            return MapDraft(row);
+        }, ct);
+
     public Task<WorkflowValidation> ValidateDraftAsync(long expectedVersion, CancellationToken ct) =>
         unitOfWork.InTransactionAsync(async token =>
         {

@@ -10,6 +10,7 @@ public interface IWorkflowApiClient
     Task<IReadOnlyList<WorkflowOption>> GetWorkflowRulesAsync();
     Task<IReadOnlyList<WorkflowOption>> GetWorkflowRolesAsync();
     Task<WorkflowDraft> SaveWorkflowDraftAsync(SaveWorkflowDraft request);
+    Task<WorkflowDraft> DeleteWorkflowDraftAsync(long expectedDraftVersion);
     Task<WorkflowValidation> ValidateWorkflowDraftAsync(PublishWorkflow request);
     Task<WorkflowDraft> PublishWorkflowAsync(PublishWorkflow request);
     Task<OrderWorkflowActions> GetOrderTransitionsAsync(int orderId);

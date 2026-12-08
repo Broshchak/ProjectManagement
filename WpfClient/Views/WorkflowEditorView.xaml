@@ -48,6 +48,7 @@
                     <WrapPanel>
                         <Button Content="{Binding T[Refresh]}" Command="{Binding RefreshCommand}" Style="{StaticResource ToolbarButton}"/>
                         <Button Content="{Binding T[WorkflowSaveDraft]}" Command="{Binding SaveCommand}" Style="{StaticResource ToolbarButton}"/>
+                        <Button x:Name="DeleteDraftButton" Content="{Binding T[WorkflowDeleteDraft]}" Command="{Binding DeleteDraftCommand}" Style="{StaticResource ToolbarButton}"/>
                         <Button Content="{Binding T[WorkflowValidate]}" Command="{Binding ValidateCommand}" Style="{StaticResource ToolbarButton}"/>
                         <Button Content="{Binding T[WorkflowPublish]}" Command="{Binding PublishCommand}" Style="{StaticResource ToolbarButton}"/>
                     </WrapPanel>
@@ -72,12 +73,18 @@
             <TabControl x:Name="WorkflowTabs" IsEnabled="{Binding IsReady}" BorderBrush="#D9E1EA" Background="#F5F8FC" Padding="14">
                 <TabItem Header="{Binding T[WorkflowStates]}">
                     <Grid Margin="0,4,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="220"/>
                             <ColumnDefinition Width="14"/>
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
-                        <Border Style="{StaticResource Card}">
+                        <TextBlock Grid.ColumnSpan="3" Text="{Binding T[WorkflowConnectStateHint]}" Foreground="#526377"
+                                   TextWrapping="Wrap" Margin="0,0,0,10"/>
+                        <Border Grid.Row="1" Style="{StaticResource Card}">
                             <StackPanel>
                                 <WrapPanel>
                                     <Button Content="{Binding T[WorkflowAdd]}" Command="{Binding AddStateCommand}" Style="{StaticResource ListButton}"/>
@@ -96,7 +103,7 @@
                                 </ListBox>
                             </StackPanel>
                         </Border>
-                        <Border Grid.Column="2" Style="{StaticResource Card}">
+                        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource Card}">
                             <StackPanel DataContext="{Binding SelectedState}">
                                 <TextBlock Text="{Binding DataContext.T[WorkflowStateDetails], ElementName=Editor}" FontSize="17" FontWeight="SemiBold"/>
                                 <TextBlock Text="{Binding DataContext.T[WorkflowName], ElementName=Editor}" Style="{StaticResource FieldLabel}"/>

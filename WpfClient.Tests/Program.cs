@@ -427,6 +427,11 @@ internal static class Program
 
         await Test("published workflow drives WPF columns, filters and transition requests", async () =>
         {
+            var review = new WorkflowState("Review", "На перевірці", 1, "New", true, false, true, "#536BC5");
+            var paid = new WorkflowState("Paid", "Оплачено", 2, "Completed", false, true, false);
+            var draft = new WorkflowDraft(2, 8, new([review, paid],
+                [new("pay", "Оплатити", "Review", "Paid", [], [])]), HasUnpublishedChanges: true);
+            var catalog = new WorkflowCatalog(8, [review], []);
             using Fake server = new(r =>
             {
                 string path = r.RequestUri!.AbsolutePath;
@@ -435,7 +440,14 @@ internal static class Program
                     "/api/auth/login" => Json("""{"accessToken":"access","accessTokenExpiresAt":"2099-10-25T12:00:00Z"}"""),
                     "/api/auth/me" => Json("""{"id":42,"login":"director","fullName":"Director","role":"Director","permissions":["orders.read","orders.edit","board.read","workflow.manage"]}"""),
                     "/api/auth/me/permissions" => Json("""{"role":"Director","revision":1,"permissions":["orders.read","orders.edit","board.read","workflow.manage"]}"""),
-                    "/api/workflow" => Json("""{"revision":8,"states":[{"code":"Review","name":"На перевірці","sortOrder":1,"color":"#536BC5"}]}"""),
+                    "/api/workflow" => Json(System.Text.Json.JsonSerializer.Serialize(catalog)),
+                    "/api/workflow/draft" => Json(System.Text.Json.JsonSerializer.Serialize(draft)),
+                    "/api/workflow/roles" or "/api/workflow/rule-types" => Json("[]"),
+                    "/api/workflow/draft/validate" => Json("""{"errors":[],"affectedOrders":1}"""),
+                    "/api/workflow/draft/publish" => Json(System.Text.Json.JsonSerializer.Serialize(draft with
+                    {
+                        Version = 3, PublishedRevision = 9, HasUnpublishedChanges = false
+                    })),
                     "/api/orders" => Json("""[{"id":1,"orderNumber":"O-1","statusCode":"Review","statusName":"На перевірці"}]"""),
                     "/api/orders/1" => Json("""{"id":1,"version":"order-version","statusCode":"Review","statusName":"На перевірці","canEditItems":true}"""),
                     "/api/orders/1/transitions" => Json("""{"workflowRevision":8,"orderVersion":"order-version","actions":[{"code":"approve","name":"Погодити","targetStatus":"Done","requiresComment":true}]}"""),
@@ -460,6 +472,26 @@ internal static class Program
             Check(body is not null && body.Contains("\"expectedWorkflowRevision\":8") &&
                 body.Contains("\"expectedVersion\":\"order-version\"") && body.Contains("\"comment\":\"Checked\""),
                 "Transition request did not use visible order/workflow versions and the comment");
+
+            var workflowPage = vm.NavigationItems.Single(item => item.Key == "Workflow");
+            vm.NavigateCommand.Execute(workflowPage);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var editor = (WorkflowEditorViewModel)workflowPage.View.DataContext;
+            Check(editor.States.Any(state => state.Code == paid.Code) &&
+                !vm.KanbanColumns.Any(column => column.Status == paid.Code), "The draft state leaked onto the board");
+            editor.ValidateCommand.Execute(null);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            editor.PublishCommand.Execute(null);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(vm.KanbanColumns.Select(column => column.Status).SequenceEqual(["Review", "Paid"]) &&
+                vm.KanbanColumns.Last().Orders.Count == 0 && vm.OrderStatusFilterOptions.Any(option => option.Code == paid.Code),
+                "Publication did not show the empty new column or an older catalog overwrote it");
+
+            var shipped = new WorkflowState("Shipped", "Відправлено", 3, "Shipped", false, false, false);
+            catalog = new(10, [review, paid, shipped], []);
+            vm.NavigateCommand.Execute(vm.NavigationItems.Single(item => item.Key == "Kanban"));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(vm.KanbanColumns.Last().Status == shipped.Code, "Entering the board did not load the new server revision");
         });
 
         await Test("role matrix exposes Director product management and Manager product view", () =>
@@ -1068,7 +1100,7 @@ internal static class Program
                 _ => Json("{}", HttpStatusCode.NotFound)
             });
             bool reloaded = false;
-            var vm = new WorkflowEditorViewModel(server.Client, () => { reloaded = true; return Task.CompletedTask; });
+            var vm = new WorkflowEditorViewModel(server.Client, _ => { reloaded = true; return Task.CompletedTask; });
             await vm.LoadAsync();
             Check(vm.IsReady && !vm.IsDirty && vm.HasUnpublishedChanges &&
                 vm.SelectedTransition?.Rules.First().Enabled == true, "Workflow draft did not show pending publication");
@@ -1100,6 +1132,47 @@ internal static class Program
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             Check(reloaded && !vm.HasUnpublishedChanges && server.Paths.Last() == "/api/workflow/draft/publish" &&
                 server.Bodies.Last()!.Contains("\"expectedDraftVersion\":2"), "Publication used the wrong draft version");
+        });
+
+        await Test("delete draft confirms and restores the published states and transitions", async () =>
+        {
+            var initial = new WorkflowState("NewOrder", "New", 1, "New", true, false, true);
+            var paid = new WorkflowState("Paid", "Paid", 2, "Completed", false, true, false);
+            var saved = new WorkflowDraft(5, 3, new([initial, paid],
+                [new("pay", "Pay", "NewOrder", "Paid", [], [])]), HasUnpublishedChanges: true);
+            var reset = new WorkflowDraft(6, 3, new([initial], []));
+            bool conflict = true;
+            using Fake server = new(r => r.RequestUri!.PathAndQuery switch
+            {
+                "/api/workflow/draft" => Json(System.Text.Json.JsonSerializer.Serialize(saved)),
+                "/api/workflow/roles" or "/api/workflow/rule-types" => Json("[]"),
+                "/api/workflow/draft?expectedDraftVersion=5" when r.Method == HttpMethod.Delete =>
+                    conflict ? Json("{}", HttpStatusCode.Conflict) : Json(System.Text.Json.JsonSerializer.Serialize(reset)),
+                _ => Json("{}", HttpStatusCode.NotFound)
+            });
+            bool confirm = false;
+            var vm = new WorkflowEditorViewModel(server.Client, _ => throw new Exception("Delete published a workflow"), () => confirm);
+            await vm.LoadAsync();
+            var view = new WorkflowEditorView { DataContext = vm };
+            string folder = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "qa")).FullName;
+            Render(view, Path.Combine(folder, "workflow-delete-draft.png"), 960, 620);
+            var button = (Button)view.FindName("DeleteDraftButton");
+            Check(button.Command == vm.DeleteDraftCommand && button.IsEnabled && !vm.IsDirty, "Saved drafts cannot be deleted");
+            vm.States[0].Name = "Unsaved name";
+            vm.DeleteDraftCommand.Execute(null);
+            Check(!server.Methods.Contains("DELETE") && vm.IsDirty, "Cancel changed the draft");
+
+            confirm = true;
+            vm.DeleteDraftCommand.Execute(null);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(vm.Error is not null && vm.States.Count == 2 && vm.IsDirty, "Conflict discarded the local changes");
+
+            conflict = false;
+            vm.DeleteDraftCommand.Execute(null);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Check(vm.States.Single().Name == initial.Name && vm.Transitions.Count == 0 &&
+                !vm.HasUnpublishedChanges && !vm.IsDirty && !vm.DeleteDraftCommand.CanExecute(null),
+                "Draft deletion did not restore the published definition");
         });
 
         await Test("Kanban renders an empty drop target and the action/comment dialog", () =>

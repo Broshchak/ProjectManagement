@@ -115,7 +115,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
             _roleEditor = new RoleAccessViewModel(roles, RefreshAfterRoleEditAsync);
 
         if (_apiClient is IWorkflowApiClient workflow)
-            _workflowEditor = new WorkflowEditorViewModel(workflow, LoadClientDataAsync);
+            _workflowEditor = new WorkflowEditorViewModel(workflow, OnWorkflowPublishedAsync);
 
         var navigation = new List<NavigationItem>
         {
@@ -142,7 +142,7 @@ public sealed partial class MainViewModel : INotifyPropertyChanged
         {
             if (item is not NavigationItem target || !await RefreshAccessAsync() || !NavigationItems.Contains(target)) return;
             SelectedItem = target;
-            if (target.Key == "Kanban") PreloadKanbanRules();
+            if (target.Key == "Kanban") await RefreshKanbanWorkflowAsync();
             if (target.Key == "Roles" && _roleEditor is not null) await _roleEditor.LoadAsync();
             if (target.Key == "Workflow" && _workflowEditor is not null) await _workflowEditor.LoadAsync();
         });

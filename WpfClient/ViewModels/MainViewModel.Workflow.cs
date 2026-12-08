@@ -33,15 +33,43 @@ public sealed partial class MainViewModel
         if (_permissions is null || !Can("orders.read") || _apiClient is not IWorkflowApiClient api) return;
         var catalog = await api.GetWorkflowAsync();
         if (session != _sessionVersion || !IsAuthenticated) return;
-        _boardWorkflowRevision = catalog.Revision;
-        if (!KanbanColumns.Select(c => (c.Status, c.Name, c.Color)).SequenceEqual(
-            catalog.States.Select(s => (s.Code, (string?)s.Name, StateColor(s)))))
+        ApplyWorkflowStates(catalog.Revision, catalog.States);
+    }
+
+    private async Task OnWorkflowPublishedAsync(WorkflowDraft draft)
+    {
+        if (IsAuthenticated && Can("orders.read"))
+            ApplyWorkflowStates(draft.PublishedRevision, draft.Definition.States);
+        await LoadClientDataAsync();
+    }
+
+    private async Task RefreshKanbanWorkflowAsync()
+    {
+        int session = _sessionVersion;
+        try { await LoadWorkflowAsync(session); }
+        catch (Exception ex)
         {
-            KanbanColumns.Clear();
-            foreach (var state in catalog.States)
-                KanbanColumns.Add(new() { Status = state.Code, Name = state.Name, Color = StateColor(state) });
-            UpdateOrderStatusFilterOptions();
+            if (session == _sessionVersion && SelectedItem.Key == "Kanban")
+                ApiErrorMessage = T.Format("DataLoadFailed", ex.Message);
         }
+        if (session == _sessionVersion && IsAuthenticated && SelectedItem.Key == "Kanban")
+            PreloadKanbanRules();
+    }
+
+    private void ApplyWorkflowStates(long revision, IReadOnlyList<WorkflowState> states)
+    {
+        if (revision < _boardWorkflowRevision) return;
+        _boardWorkflowRevision = revision;
+        var active = states.Where(state => state.IsActive).OrderBy(state => state.SortOrder).ToArray();
+        if (KanbanColumns.Select(c => (c.Status, c.Name, c.Color))
+            .SequenceEqual(active.Select(s => (s.Code, (string?)s.Name, StateColor(s)))))
+            return;
+
+        KanbanColumns.Clear();
+        foreach (var state in active)
+            KanbanColumns.Add(new() { Status = state.Code, Name = state.Name, Color = StateColor(state) });
+        UpdateOrderStatusFilterOptions();
+        ApplyKanbanFilters();
     }
 
     private static string StateColor(WorkflowState state) =>
